@@ -1,9 +1,11 @@
 import './style.css';
 import { CHART, makeChart, scaleTempo, shiftBeats, type Analysis, type Difficulty, type Note } from './analysis';
 import { DEMO_RATE, demoTrack } from './demo';
+import { createCalibration, lateness } from './calibration';
 import { createHighway } from './highway';
 import { createPlay } from './play';
 import { Player, type ClickKind } from './player';
+import { loadOffset, saveOffset, suggestion, summarise } from './timing';
 import type { WorkerReply, WorkerRequest } from './worker';
 // Inlined as a blob, so that it also starts where the page has an opaque origin.
 import AnalysisWorker from './worker?worker&inline';
@@ -26,7 +28,7 @@ const player = new Player(() => {
 });
 const canvas = $<HTMLCanvasElement>('highway');
 const highway = createHighway(canvas);
-const play = createPlay(canvas, $('score'), highway, player, () => notes);
+const play = createPlay(canvas, $('score'), highway, player, () => notes, showSuggestion);
 
 let original: Analysis | null = null;
 let analysis: Analysis | null = null;
@@ -199,7 +201,51 @@ fileInput.addEventListener('change', () => {
 
 $('demo').addEventListener('click', loadDemo);
 
+function showSuggestion() {
+  const found = suggestion(play.presses(), player.offset);
+  $('suggestion').hidden = !found;
+  if (found) $('suggestion').querySelector('span')!.textContent = `Your taps land ${lateness(found.late)}`;
+}
+
+function showOffset() {
+  $('offset').textContent = `${player.offset > 0 ? '+' : ''}${player.offset} ms`;
+}
+
+function setOffset(ms: number) {
+  player.setOffset(ms);
+  saveOffset(player.offset);
+  showOffset();
+  play.forget();
+}
+
+function showDetails() {
+  if (!$<HTMLDetailsElement>('details').open) return;
+  const ms = (seconds: number | undefined) => (seconds === undefined ? 'not reported' : `${Math.round(seconds * 1000)} ms`);
+  const delays = player.delays();
+  const recent = summarise(play.presses(), player.offset);
+  $('base-latency').textContent = delays ? ms(delays.base) : 'press Play first';
+  $('output-latency').textContent = delays ? ms(delays.output) : 'press Play first';
+  $('used-latency').textContent = delays ? ms(delays.used) : 'press Play first';
+  $('offset-detail').textContent = `${player.offset} ms`;
+  $('recent').textContent = recent ? `${lateness(recent.median)}, spread ${recent.spread} ms (${recent.count} taps)` : 'no taps yet';
+}
+setInterval(showDetails, 500);
+$('details').addEventListener('toggle', showDetails);
+
+const calibration = createCalibration($('calibration'), player, setOffset);
+$('calibrate').addEventListener('click', () => void calibration.start());
+$('earlier').addEventListener('click', () => setOffset(player.offset - 10));
+$('later').addEventListener('click', () => setOffset(player.offset + 10));
+$('reset').addEventListener('click', () => setOffset(0));
+$('fix').addEventListener('click', () => {
+  const found = suggestion(play.presses(), player.offset);
+  if (found) setOffset(found.offset);
+});
+player.setOffset(loadOffset());
+showOffset();
+
 async function toggle() {
+  calibration.close();
   if (player.playing) return player.pause();
   // From the top, whether for the first time or again.
   if (player.position() === 0 || player.position() >= player.duration - 0.05) play.restart(0);
@@ -212,7 +258,8 @@ seekBar.addEventListener('input', () => (seeking = true));
 seekBar.addEventListener('change', () => {
   seeking = false;
   player.seek(Number(seekBar.value));
-  play.restart(Number(seekBar.value));
+  // A Note just before this place will not be heard, so it is not counted either.
+  play.restart(Math.max(Number(seekBar.value), player.heardPosition()));
 });
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) return;
@@ -253,20 +300,28 @@ player.setVolume(Number(volume.value));
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
-function frame() {
+/** Milliseconds between frames, which is about how long a drawn frame takes to be shown. */
+let frameTime = 1000 / 60;
+let lastStamp = 0;
+
+function frame(stamp: number) {
+  const step = stamp - lastStamp;
+  lastStamp = stamp;
+  if (step > 0 && step < 50) frameTime += (Math.max(8, step) - frameTime) * 0.05;
   if (player.playing) {
-    if (player.position() >= player.duration) {
+    if (player.ended()) {
       play.finish(player.duration);
       player.pause();
       player.seek(0);
     }
     playButton.textContent = player.playing ? 'Pause' : 'Play';
   }
-  const now = player.heardPosition();
-  if (!seeking) seekBar.value = String(now);
-  $('time').textContent = `${clock(seeking ? Number(seekBar.value) : now)} / ${clock(player.duration)}`;
-  const view = play.update(now);
-  highway.draw(seeking ? Number(seekBar.value) : now, notes, analysis?.beats ?? [], view);
+  const view = play.update(player.heardPosition());
+  const shown = player.drawnPosition(stamp + frameTime);
+  const place = seeking ? Number(seekBar.value) : Math.max(0, Math.min(shown, player.duration));
+  if (!seeking) seekBar.value = String(place);
+  $('time').textContent = `${clock(place)} / ${clock(player.duration)}`;
+  highway.draw(seeking ? place : shown, notes, analysis?.beats ?? [], view);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

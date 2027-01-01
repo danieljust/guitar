@@ -3,10 +3,11 @@ import type { Note } from './analysis';
 import type { Highway } from './highway';
 import { advance, interrupt, press, release, startJudging } from './judge';
 import type { Player } from './player';
+import { eventMoment, measure, type Press } from './timing';
 
 const KEYS = ['KeyD', 'KeyF', 'KeyG', 'KeyJ', 'KeyK'];
 const VIBRATION_MS = 25;
-/** Misses are counted a little late, so that a press still in the event queue is judged first. */
+/** Misses are also counted a little late, for presses that arrive just behind their frame. */
 const QUEUE_SLACK = 0.05;
 
 function vibrate() {
@@ -17,9 +18,13 @@ function vibrate() {
   }
 }
 
-export function createPlay(canvas: HTMLCanvasElement, score: HTMLElement, highway: Highway, player: Player, chart: () => Note[]) {
+export function createPlay(canvas: HTMLCanvasElement, score: HTMLElement, highway: Highway, player: Player, chart: () => Note[], measured: () => void) {
   let judging = startJudging();
   let on = false;
+  /** Recent presses, for the timing suggestion. */
+  let presses: Press[] = [];
+  /** The Track time of the last frame. */
+  let lastFrame = Infinity;
   /** What is down now: a pointer id or a key code, with its String and the Note it hit. */
   const down = new Map<number | string, { string: number; note: Note | null }>();
   const pressed = [false, false, false, false, false];
@@ -32,12 +37,18 @@ export function createPlay(canvas: HTMLCanvasElement, score: HTMLElement, highwa
     counts.textContent = `Hit ${judging.hits} · Missed ${judging.misses}`;
   }
 
+  /** The judged Track time of an event. */
+  const heard = (timeStamp: number) => player.heardAt(eventMoment(timeStamp, performance.now(), performance.timeOrigin));
+
   function start(source: number | string, string: number, timeStamp: number) {
     if (down.has(source)) return;
     let note: Note | null = null;
     // Paused or watching, a press only shows on the target.
     if (on && player.playing) {
-      ({ judging, note } = press(judging, chart(), string, player.heardAt(timeStamp)));
+      const time = heard(timeStamp);
+      presses = measure(presses, chart(), string, time, player.offset);
+      measured();
+      ({ judging, note } = press(judging, chart(), string, time));
       if (note) {
         highway.strike(string);
         vibrate();
@@ -55,7 +66,7 @@ export function createPlay(canvas: HTMLCanvasElement, score: HTMLElement, highwa
     down.delete(source);
     if (!entry.note) return;
     const before = judging;
-    judging = release(judging, entry.note, player.heardAt(timeStamp));
+    judging = release(judging, entry.note, heard(timeStamp));
     if (judging === before) return;
     if (judging.outcomes.get(entry.note) === 'dropped') highway.still(entry.string);
     show();
@@ -92,12 +103,21 @@ export function createPlay(canvas: HTMLCanvasElement, score: HTMLElement, highwa
   window.addEventListener('blur', drop);
   show();
 
+  /** Starts the timing measurement afresh, as after a change of offset. */
+  function forget() {
+    presses = [];
+    measured();
+  }
+
   return {
     drop,
+    forget,
+    presses: () => presses,
     /** Starts counting afresh from this Track time, as after a seek or with a new Chart. */
     restart(from: number) {
       down.clear();
       judging = startJudging(from);
+      forget();
       show();
     },
     setOn(value: boolean, from: number) {
@@ -105,13 +125,16 @@ export function createPlay(canvas: HTMLCanvasElement, score: HTMLElement, highwa
       score.hidden = !value;
       this.restart(from);
     },
-    /** Call once a frame, with the Track time being drawn; returns what the highway needs to draw. */
+    /** Call once a frame, with the Track time heard now; returns what the highway needs to draw. */
     update(now: number) {
       if (on && player.playing) {
         const before = judging;
-        judging = advance(judging, chart(), now - QUEUE_SLACK);
+        // Only up to the last frame: after a stall, presses made in time may still be queued
+        // behind this one, and they have all been handled by the next.
+        judging = advance(judging, chart(), Math.min(now, lastFrame) - QUEUE_SLACK);
         if (judging !== before) show();
       }
+      lastFrame = player.playing ? now : Infinity;
       pressed.fill(false);
       held.fill(false);
       for (const { string, note } of down.values()) {

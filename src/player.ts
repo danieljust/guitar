@@ -1,4 +1,6 @@
 import { CLICK_RATE, renderClicks } from './clicks';
+import { createClock } from './clock';
+import { clampOffset } from './timing';
 
 export type ClickKind = 'note' | 'beat';
 
@@ -30,6 +32,11 @@ export class Player {
   /** Track time `offset` sounds at context time `at`. */
   private anchor = { at: 0, offset: 0 };
   private paused = 0;
+  private clock = createClock();
+  /** The last position given for drawing, which never goes back while playing. */
+  private drawn = -Infinity;
+  /** The timing offset in milliseconds; see timing.ts. */
+  offset = 0;
   playing = false;
 
   constructor(private onStop: () => void) {}
@@ -93,13 +100,17 @@ export class Player {
     this.renderLayer('beat');
     if (this.paused >= this.duration - END) this.paused = 0;
     this.anchor = { at: context.currentTime + 0.08, offset: this.paused };
+    this.clock.reset();
+    this.drawn = -Infinity;
     this.playing = true;
     for (const name of ['music', 'note', 'beat'] as const) this.start(name);
   }
 
   pause() {
     if (!this.playing) return;
-    this.paused = this.position();
+    // Where the player has heard up to, not where the audio clock is, so that
+    // nothing still on its way to the speaker is skipped on resume.
+    this.paused = Math.min(this.trackAt(performance.now()), this.position());
     this.playing = false;
     for (const layer of Object.values(this.layers)) this.stop(layer);
     this.onStop();
@@ -120,28 +131,76 @@ export class Player {
     return Math.min(time, this.duration);
   }
 
-  /** Track time of what is coming out of the speaker now, for drawing. */
+  setOffset(ms: number) {
+    this.offset = clampOffset(ms);
+    this.drawn = -Infinity;
+  }
+
+  /** The audio context time coming out of the speaker at this moment on the page's clock. */
+  speakerTime(moment = performance.now()): number {
+    if (!this.context) return 0;
+    this.clock.sample(this.context, performance.now());
+    return this.clock.at(moment);
+  }
+
+  /**
+   * The one definition of "now" for drawing, judging and measuring: the Track time the player is
+   * taken to hear at this moment on the page's clock, with the timing offset allowed for.
+   */
+  heardAt(moment: number): number {
+    return (this.playing ? this.trackAt(moment) : this.paused) - this.offset / 1000;
+  }
+
   heardPosition(): number {
     return this.heardAt(performance.now());
   }
 
-  /**
-   * Track time that was coming out of the speaker at this moment on the page's clock
-   * (an event's `timeStamp`), so that a press is judged against what was heard then.
-   */
-  heardAt(moment: number): number {
+  /** `heardAt` for a picture that will be on screen at this moment. */
+  drawnPosition(shownAt: number): number {
+    const position = this.heardAt(shownAt);
+    return this.playing ? (this.drawn = Math.max(this.drawn, position)) : position;
+  }
+
+  /** The whole Track has been heard, and taps for its last Notes have had their time. */
+  ended(): boolean {
+    return this.playing && this.trackAt(performance.now()) - Math.max(0, this.offset) / 1000 >= this.duration;
+  }
+
+  /** What the device reports and what is made of it, in seconds, for the timing details. */
+  delays() {
     const context = this.context;
-    if (!this.playing || !context) return this.paused;
-    const stamp = context.getOutputTimestamp?.();
-    let heard = context.currentTime - (context.outputLatency || context.baseLatency || 0);
-    if (stamp?.contextTime && stamp.performanceTime) {
-      const estimate = stamp.contextTime + (performance.now() - stamp.performanceTime) / 1000;
-      // Some browsers report nonsense around a resume.
-      if (Math.abs(context.currentTime - estimate) < 0.5) heard = estimate;
-    }
-    // How long ago that was. Output latency is already allowed for in `heard`.
-    const ago = Math.max(0, performance.now() - moment) / 1000;
-    return this.anchor.offset + Math.max(0, heard - ago - this.anchor.at);
+    if (!context) return null;
+    return {
+      base: context.baseLatency as number | undefined,
+      output: context.outputLatency as number | undefined,
+      used: context.currentTime - this.speakerTime(),
+    };
+  }
+
+  /** A steady click through the same audio output, for tapping along. `first` is a context time. */
+  async metronome(count: number, period: number) {
+    const context = this.audio();
+    await context.resume();
+    this.clock.reset();
+    const times = Array.from({ length: count }, (_, i) => i * period);
+    const data = renderClicks(times, count * period, CLICK_SOUND.note.hz, CLICK_SOUND.note.gain);
+    const source = context.createBufferSource();
+    source.buffer = context.createBuffer(1, data.length, CLICK_RATE);
+    source.buffer.copyToChannel(data, 0);
+    source.connect(context.destination);
+    const first = context.currentTime + 0.5;
+    source.start(first);
+    return {
+      first,
+      stop: () => {
+        source.stop();
+        source.disconnect();
+      },
+    };
+  }
+
+  private trackAt(moment: number): number {
+    return this.anchor.offset + Math.max(0, this.speakerTime(moment) - this.anchor.at);
   }
 
   private renderLayer(kind: ClickKind) {

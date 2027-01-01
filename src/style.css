@@ -13,8 +13,8 @@ main {
   flex-direction: column;
   gap: 6px;
   max-width: 560px;
-  height: 100vh;
-  height: 100dvh;
+  height: calc(100vh - 44px);
+  height: calc(100dvh - 44px);
   min-height: 640px;
   margin: 0 auto;
   padding: 8px 10px max(8px, env(safe-area-inset-bottom));
@@ -83,3 +83,20 @@ fieldset label:has(:focus-visible) { outline: 2px solid var(--cream); outline-of
 dl { display: flex; justify-content: space-between; gap: 6px; margin: 0; text-align: center; }
 dt { font-size: 11px; opacity: 0.7; }
 dd { margin: 0; font-variant-numeric: tabular-nums; }
+
+.row.timing button { flex: 0 0 auto; min-width: 44px; padding: 0 10px; }
+.row.timing output { flex: 1; text-align: center; }
+#suggestion { position: absolute; z-index: 1; top: 4px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; width: max-content; max-width: calc(100% - 12px); padding: 4px 4px 4px 12px; border-radius: 12px; background: rgba(30, 6, 14, 0.92); }
+#suggestion[hidden], #calibration[hidden], #calibration [hidden] { display: none; }
+#suggestion button { background: var(--turquoise); color: var(--ground); font-weight: 700; white-space: nowrap; }
+#calibration { position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 10px; border-radius: 10px; background: var(--ground); text-align: center; }
+#calibration .row { justify-content: center; }
+#calibration .row button { flex: 0 0 auto; }
+#calibration .pad { --pulse: 0; width: min(150px, 50%); aspect-ratio: 1; flex: 0 1 auto; border: 3px solid var(--cream); border-radius: 50%; font-size: 20px; background: rgb(63 216 203 / var(--pulse)); transform: scale(calc(1 + 0.12 * var(--pulse))); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+#details { max-width: 560px; margin: 0 auto; padding: 0 10px; }
+#details summary { min-height: 44px; line-height: 44px; cursor: pointer; }
+#details dl { flex-direction: column; text-align: left; }
+#details dl div { display: flex; justify-content: space-between; gap: 10px; }
+#details dt { font-size: inherit; }
+#details p { padding: 8px 0 16px; opacity: 0.7; font-size: 13px; }
+@media (prefers-reduced-motion: reduce) { #calibration .pad { transform: none; } }
