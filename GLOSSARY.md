@@ -26,6 +26,22 @@ _Avoid_: Long note, sustain
 The place at the bottom of the Strings where a Note must be hit.
 _Avoid_: Target zone, special place
 
+**Hit**:
+A Note the player pressed in time. There are no grades of accuracy: a Note is either hit or missed.
+_Avoid_: Perfect, good
+
+**Combo**:
+The number of Notes hit in a row without a miss.
+_Avoid_: Streak, chain
+
+**Multiplier**:
+The factor applied to points, which grows with the Combo.
+_Avoid_: Bonus
+
+**Difficulty**:
+Easy, Normal or Hard, chosen by the player. It decides how many of a Track's Onsets become Notes.
+_Avoid_: Level
+
 ### Music
 
 **Track**:
@@ -41,5 +57,5 @@ The moment a sound starts in a Track, such as a drum hit or a plucked note. An O
 _Avoid_: Beat, hit
 
 **Chart**:
-The complete set of Notes generated for one Track.
+The complete set of Notes generated for one Track at one Difficulty.
 _Avoid_: Beatmap, level
