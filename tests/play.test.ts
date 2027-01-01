@@ -12,7 +12,7 @@ beforeEach(() => {
   vi.spyOn(performance, 'now').mockImplementation(() => now);
 });
 
-it('still hits a Note pressed on time when a stall delays the press by 250 ms', () => {
+it.each([250, 400, 2000])('still hits a Note pressed on time when a stall delays the press by %i ms', (stall) => {
   const element = () => ({ textContent: '', animate() {} });
   const parts = { b: element(), span: element() };
   const score = { hidden: false, querySelector: (name: 'b' | 'span') => parts[name] } as unknown as HTMLElement;
@@ -31,11 +31,12 @@ it('still hits a Note pressed on time when a stall delays the press by 250 ms', 
 
   for (const [pressed, time] of [[5000, 5000], [7110, 7000]]) {
     frame(time - 40);
-    // The stall: the next frame comes 250 ms after the press was made, ahead of it.
-    frame(pressed + 250);
+    // The stall: several frames run long after the press was made, all ahead of it.
+    for (const ahead of [0, 16, 33]) frame(pressed + stall + ahead);
     key('keydown', pressed);
     key('keyup', pressed + 20);
-    frame(pressed + 266);
+    frame(pressed + stall + 50);
   }
   expect(parts.span.textContent).toBe('Hit 2 · Missed 0');
+  expect(parts.b.textContent).toBe('2');
 });

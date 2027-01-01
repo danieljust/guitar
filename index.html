@@ -10,18 +10,20 @@
   <body>
     <main>
       <header>
-        <h1>Fivestring</h1>
+        <div class="title">
+          <h1>Fivestring</h1>
+          <p id="track"></p>
+        </div>
         <button id="demo" type="button">Demo</button>
         <label class="button file">Choose a Track<input id="file" type="file" accept="audio/*" /></label>
       </header>
-      <p id="track"></p>
       <div id="message" role="status"></div>
       <progress id="progress" max="1" value="0" hidden aria-label="Analysis progress"></progress>
       <div class="stage">
         <canvas id="highway" aria-label="Five Strings with falling Notes. Play with touch or the keys D F G J K."></canvas>
         <output id="score" hidden><b>0</b><small>Combo</small><span></span></output>
         <div id="suggestion" role="status" hidden><span></span><button id="fix" type="button">Fix timing</button></div>
-        <div id="calibration" role="dialog" aria-label="Set timing" hidden>
+        <div id="calibration" role="dialog" aria-label="Set timing" tabindex="-1" hidden>
           <p aria-live="polite"></p>
           <button class="pad" type="button" aria-label="Tap here with each click">Tap</button>
           <div class="row">
@@ -45,6 +47,16 @@
           <label><input type="radio" name="difficulty" value="hard" />Hard</label>
         </fieldset>
       </div>
+      <div class="row">
+        <fieldset id="mode">
+          <legend>Mode</legend>
+          <label><input type="radio" name="mode" value="watch" />Watch</label>
+          <label><input type="radio" name="mode" value="play" checked />Play along</label>
+        </fieldset>
+      </div>
+    </main>
+    <details id="tuning">
+      <summary>Tuning</summary>
       <div class="row timing">
         <button id="calibrate" type="button">Set timing</button>
         <button id="earlier" type="button" aria-label="Timing 10 ms earlier">&minus;</button>
@@ -53,15 +65,10 @@
         <button id="reset" type="button">Reset</button>
       </div>
       <div class="row">
-        <fieldset id="mode">
-          <legend>Mode</legend>
-          <label><input type="radio" name="mode" value="watch" />Watch</label>
-          <label><input type="radio" name="mode" value="play" checked />Play along</label>
-        </fieldset>
-        <label class="toggle"><input id="note-clicks" type="checkbox" />Note clicks</label>
+        <label class="volume">Music<input id="volume" type="range" min="0" max="1" step="0.05" value="0.8" /></label>
       </div>
       <div class="row">
-        <label class="volume">Music<input id="volume" type="range" min="0" max="1" step="0.05" value="0.8" /></label>
+        <label class="toggle"><input id="note-clicks" type="checkbox" />Note clicks</label>
         <label class="toggle"><input id="beat-clicks" type="checkbox" />Beat clicks</label>
       </div>
       <div class="row">
@@ -75,17 +82,17 @@
         <div><dt>Notes/s</dt><dd id="density">-</dd></div>
         <div><dt>Holds</dt><dd id="holds">-</dd></div>
       </dl>
-    </main>
-    <details id="details">
-      <summary>Timing details</summary>
-      <dl>
-        <div><dt>Base latency</dt><dd id="base-latency">-</dd></div>
-        <div><dt>Output latency</dt><dd id="output-latency">-</dd></div>
-        <div><dt>Delay in use</dt><dd id="used-latency">-</dd></div>
-        <div><dt>Timing offset</dt><dd id="offset-detail">-</dd></div>
-        <div><dt>Recent taps</dt><dd id="recent">-</dd></div>
-      </dl>
-      <p>Plus moves Notes and judging later: use it if your taps land late.</p>
+      <details id="details">
+        <summary>Timing details</summary>
+        <dl>
+          <div><dt>Base latency</dt><dd id="base-latency">-</dd></div>
+          <div><dt>Output latency</dt><dd id="output-latency">-</dd></div>
+          <div><dt>Delay in use</dt><dd id="used-latency">-</dd></div>
+          <div><dt>Timing offset</dt><dd id="offset-detail">-</dd></div>
+          <div><dt>Recent taps</dt><dd id="recent">-</dd></div>
+        </dl>
+        <p>Plus moves Notes and judging later: use it if your taps land late.</p>
+      </details>
     </details>
     <script type="module" src="/src/main.ts"></script>
   </body>

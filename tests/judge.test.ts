@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { makeChart, type Analysis, type Note } from '../src/analysis';
-import { advance, HIT_WINDOW, HOLD_GRACE, interrupt, press, release, startJudging } from '../src/judge';
+import { advance, HIT_WINDOW, HOLD_GRACE, interrupt, press, release, startJudging, type Judging } from '../src/judge';
 
 const tap = (time: number, string = 0): Note => ({ time, string, duration: 0 });
 const hold = (time: number, duration: number, string = 0): Note => ({ time, string, duration });
@@ -101,7 +101,7 @@ it('judges the new Chart from where the Difficulty was changed', () => {
   const analysis: Analysis = {
     duration: 40,
     weak: [],
-    onsets: Array.from({ length: 300 }, (_, i) => ({ time: 2 + i / 8, strength: 1, brightness: (i % 5) / 4, sustain: 0, low: 0.2, thump: 1, noise: 0, width: 0, tone: 0, pitch: 0 })),
+    onsets: Array.from({ length: 300 }, (_, i) => ({ time: 2 + i / 8, strength: 1, contrast: 100, brightness: (i % 5) / 4, sustain: 0, low: 0.2, thump: 1, noise: 0, width: 0, tone: 0, pitch: 0 })),
     beats: Array.from({ length: 80 }, (_, i) => i / 2),
     tempo: 120,
     beatConfidence: 1,
@@ -117,4 +117,50 @@ it('judges the new Chart from where the Difficulty was changed', () => {
   expect(moved).toBe(changed);
   const next = hard.find((n) => n.time >= 20)!;
   expect(press(moved, hard, next.string, next.time).note).toBe(next);
+});
+
+describe('a press made in time that arrives after its Note was counted as missed', () => {
+  const notes = [tap(4), tap(5), tap(5.1, 1), tap(6)];
+  const played = press(startJudging(), notes, 0, 4).judging;
+
+  it('hits it after all, and gives back the miss and the Combo', () => {
+    const stalled = advance(played, notes.slice(0, 2), 5.4);
+    expect(stalled).toMatchObject({ hits: 1, misses: 1, combo: 0 });
+    const late = press(stalled, notes, 0, 5.013);
+    expect(late.note).toBe(notes[1]);
+    expect(late.judging).toMatchObject({ hits: 2, misses: 0, combo: 2 });
+    expect(late.judging.outcomes.get(notes[1])).toBe('done');
+  });
+
+  it('does so one by one for several, in the order the presses were made', () => {
+    const stalled = advance(played, notes.slice(0, 3), 5.4);
+    const first = press(stalled, notes, 0, 5).judging;
+    expect(first).toMatchObject({ hits: 2, misses: 1, combo: 0 });
+    expect(press(first, notes, 1, 5.1).judging).toMatchObject({ hits: 3, misses: 0, combo: 3 });
+  });
+
+  it('keeps the Combo broken by another Note that was really missed', () => {
+    const stalled = advance(played, notes.slice(0, 3), 5.4);
+    expect(press(stalled, notes, 1, 5.1).judging).toMatchObject({ hits: 2, misses: 1, combo: 1 });
+  });
+
+  it.each([
+    ['a stray tap', (judging: Judging) => press(judging, notes.slice(0, 2), 3, 5.3).judging],
+    ['a Hold dropped', (judging: Judging) => {
+      const held = hold(5.3, 2, 2);
+      return release(press(judging, [held], 2, 5.3).judging, held, 5.4);
+    }],
+  ])('does not give back a Combo that %s has broken since', (_, broke) => {
+    const since = broke(advance(played, notes.slice(0, 2), 5.4));
+    const late = press(since, notes, 0, 5.013).judging;
+    expect(late.misses).toBe(0);
+    expect(late.combo).toBe(1);
+  });
+
+  it('only counts if it was made inside the hit window', () => {
+    const stalled = advance(played, notes.slice(0, 2), 5.4);
+    const outside = press(stalled, notes, 0, 5.13);
+    expect(outside.note).toBeNull();
+    expect(outside.judging.misses).toBe(1);
+  });
 });

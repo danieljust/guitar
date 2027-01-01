@@ -15,12 +15,13 @@ main {
   max-width: 560px;
   height: calc(100vh - 44px);
   height: calc(100dvh - 44px);
-  min-height: 640px;
+  min-height: 480px;
   margin: 0 auto;
-  padding: 8px 10px max(8px, env(safe-area-inset-bottom));
+  padding: 4px 10px;
 }
 header, .row { display: flex; align-items: center; gap: 8px; }
-h1 { flex: 1; margin: 0; font-size: 20px; }
+.title { flex: 1; min-width: 0; }
+h1 { margin: 0; font-size: 20px; line-height: 1.2; }
 p { margin: 0; }
 #track { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.75; }
 #message:empty { display: none; }
@@ -76,7 +77,6 @@ fieldset input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: po
 fieldset label:has(:checked) { background: var(--turquoise); color: var(--ground); font-weight: 700; }
 fieldset label:has(:focus-visible) { outline: 2px solid var(--cream); outline-offset: -3px; }
 .toggle, .row button:not(.primary) { flex: 1; }
-.volume + .toggle { flex: 0 0 auto; padding: 0 10px; }
 .toggle { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; border: 1px solid var(--edge); border-radius: 10px; cursor: pointer; }
 .toggle input { width: 20px; height: 20px; accent-color: var(--turquoise); }
 .volume { display: flex; flex: 1; align-items: center; gap: 10px; }
@@ -93,8 +93,9 @@ dd { margin: 0; font-variant-numeric: tabular-nums; }
 #calibration .row { justify-content: center; }
 #calibration .row button { flex: 0 0 auto; }
 #calibration .pad { --pulse: 0; width: min(150px, 50%); aspect-ratio: 1; flex: 0 1 auto; border: 3px solid var(--cream); border-radius: 50%; font-size: 20px; background: rgb(63 216 203 / var(--pulse)); transform: scale(calc(1 + 0.12 * var(--pulse))); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
-#details { max-width: 560px; margin: 0 auto; padding: 0 10px; }
-#details summary { min-height: 44px; line-height: 44px; cursor: pointer; }
+#tuning { display: block; max-width: 560px; margin: 0 auto; padding: 0 10px env(safe-area-inset-bottom); }
+#tuning > summary, #details > summary { min-height: 44px; line-height: 44px; cursor: pointer; }
+#tuning .row, #stats { margin-bottom: 6px; }
 #details dl { flex-direction: column; text-align: left; }
 #details dl div { display: flex; justify-content: space-between; gap: 10px; }
 #details dt { font-size: inherit; }

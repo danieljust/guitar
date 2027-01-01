@@ -173,6 +173,28 @@ it('follows an output delay that changes while playing', async () => {
   const device = { real: 0.06, output: 0.06, base: 0.01 };
   const player = await start(device);
   (player.audio() as { outputLatency: number }).outputLatency = 0.26;
-  pass(player, 2000);
+  const drawn = pass(player, 2000);
   expect(player.speakerTime()).toBeCloseTo(now / 1000 - 0.26, 1);
+  // What is drawn waits for the sound rather than stepping back to it.
+  expect(drawn.every((position, i) => i === 0 || position >= drawn[i - 1])).toBe(true);
+});
+
+it('stays at the start until the Track is heard there', async () => {
+  install({ real: 0.06, output: 0.06 });
+  const player = new Player(() => {});
+  player.load({ duration: 60 } as AudioBuffer);
+  await player.play();
+  expect(player.heardPosition()).toBe(0);
+});
+
+it('does not pause beyond what was played when the audio clock has stopped', async () => {
+  const player = await start({ real: 0.06, output: 0.06 });
+  const context = player.audio() as unknown as object;
+  const stopped = player.position();
+  Object.defineProperty(context, 'currentTime', { value: (context as AudioContext).currentTime });
+  // The interruption is only noticed later.
+  now += 200;
+  player.pause();
+  expect(player.position()).toBeCloseTo(stopped, 1);
+  expect(player.position()).toBeLessThanOrEqual(stopped + 0.011);
 });

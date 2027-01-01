@@ -219,7 +219,7 @@ function setOffset(ms: number) {
 }
 
 function showDetails() {
-  if (!$<HTMLDetailsElement>('details').open) return;
+  if (!$<HTMLDetailsElement>('tuning').open || !$<HTMLDetailsElement>('details').open) return;
   const ms = (seconds: number | undefined) => (seconds === undefined ? 'not reported' : `${Math.round(seconds * 1000)} ms`);
   const delays = player.delays();
   const recent = summarise(play.presses(), player.offset);
@@ -231,9 +231,18 @@ function showDetails() {
 }
 setInterval(showDetails, 500);
 $('details').addEventListener('toggle', showDetails);
+const tuning = $<HTMLDetailsElement>('tuning');
+tuning.addEventListener('toggle', () => {
+  if (tuning.open) tuning.scrollIntoView();
+});
 
 const calibration = createCalibration($('calibration'), player, setOffset);
-$('calibrate').addEventListener('click', () => void calibration.start());
+$('calibrate').addEventListener('click', () => {
+  // The tapping happens over the Strings, at the top of the page.
+  tuning.open = false;
+  window.scrollTo(0, 0);
+  void calibration.start();
+});
 $('earlier').addEventListener('click', () => setOffset(player.offset - 10));
 $('later').addEventListener('click', () => setOffset(player.offset + 10));
 $('reset').addEventListener('click', () => setOffset(0));

@@ -7,7 +7,7 @@ import { eventMoment, measure, type Press } from './timing';
 
 const KEYS = ['KeyD', 'KeyF', 'KeyG', 'KeyJ', 'KeyK'];
 const VIBRATION_MS = 25;
-/** Misses are also counted a little late, for presses that arrive just behind their frame. */
+/** Misses are counted a little late, so that a press still in the event queue rarely has one to undo. */
 const QUEUE_SLACK = 0.05;
 
 function vibrate() {
@@ -23,8 +23,6 @@ export function createPlay(canvas: HTMLCanvasElement, score: HTMLElement, highwa
   let on = false;
   /** Recent presses, for the timing suggestion. */
   let presses: Press[] = [];
-  /** The Track time of the last frame. */
-  let lastFrame = Infinity;
   /** What is down now: a pointer id or a key code, with its String and the Note it hit. */
   const down = new Map<number | string, { string: number; note: Note | null }>();
   const pressed = [false, false, false, false, false];
@@ -129,12 +127,9 @@ export function createPlay(canvas: HTMLCanvasElement, score: HTMLElement, highwa
     update(now: number) {
       if (on && player.playing) {
         const before = judging;
-        // Only up to the last frame: after a stall, presses made in time may still be queued
-        // behind this one, and they have all been handled by the next.
-        judging = advance(judging, chart(), Math.min(now, lastFrame) - QUEUE_SLACK);
+        judging = advance(judging, chart(), now - QUEUE_SLACK);
         if (judging !== before) show();
       }
-      lastFrame = player.playing ? now : Infinity;
       pressed.fill(false);
       held.fill(false);
       for (const { string, note } of down.values()) {

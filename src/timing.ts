@@ -56,14 +56,21 @@ export function eventMoment(timeStamp: number, now: number, timeOrigin: number):
 
 /** A press further than this from every Note on its String says nothing about timing. Seconds. */
 const MEASURE_WINDOW = 0.3;
-const RECENT = 24;
-const MIN_PRESSES = 12;
+/** Any other Note on the String this close, before the offset, could be the one that was meant. */
+const ALIAS_WINDOW = OFFSET_LIMIT / 1000 + 0.05;
+const RECENT = 40;
+const MIN_PRESSES = 20;
 const STEADY_REACH = 0.06;
 const STEADY_SHARE = 0.8;
 /** At most this share of recent presses may be without a Note of their own, or it is mashing. */
 const MAX_STRAYS = 0.25;
 /** Smaller than this is not worth mentioning. */
-const WORTH_FIXING_MS = 25;
+const WORTH_FIXING_MS = 35;
+/**
+ * The median must also be this many standard errors from zero. It is high because the question is asked
+ * again at every press, and an unsteady player who is centred must almost never be told otherwise.
+ */
+const STANDARD_ERRORS = 6;
 
 export interface Press {
   /** The Note it was measured against; null for a press with no Note of its own. */
@@ -74,9 +81,12 @@ export interface Press {
 
 /** Adds a press on a String at this judged Track time, keeping the most recent ones. */
 export function measure(presses: Press[], notes: Note[], string: number, time: number, offsetMs: number): Press[] {
-  const close = notes.filter((note) => note.string === string && Math.abs(note.time - time) <= MEASURE_WINDOW);
-  // Two Notes in reach: a late tap on one looks like an early tap on the next, so neither counts.
-  if (close.length > 1) return presses;
+  const own = notes.filter((note) => note.string === string);
+  const close = own.filter((note) => Math.abs(note.time - time) <= MEASURE_WINDOW);
+  // Two Notes in reach: a late tap on one looks like an early tap on the next, even by the most
+  // the offset can be, so neither counts.
+  const meant = own.filter((note) => close.includes(note) || Math.abs(time + offsetMs / 1000 - note.time) <= ALIAS_WINDOW);
+  if (close.length && meant.length > 1) return presses;
   const note = close[0];
   const fresh = note && !presses.some((press) => press.note === note);
   const press = fresh ? { note, error: time - note.time + offsetMs / 1000 } : { note: null, error: 0 };
@@ -98,8 +108,11 @@ export function suggestion(presses: Press[], offsetMs: number): { late: number; 
   if (errors.length < MIN_PRESSES || presses.length - errors.length > presses.length * MAX_STRAYS) return null;
   if (near(errors, STEADY_REACH) < STEADY_SHARE) return null;
   const late = Math.round(median(errors) * 1000 - offsetMs);
+  // The standard error of a median, with the deviation estimated from the spread.
+  const uncertainty = (1.25 * 1.48 * spread(errors) * 1000) / Math.sqrt(errors.length);
+  if (Math.abs(late) < Math.max(WORTH_FIXING_MS, STANDARD_ERRORS * uncertainty)) return null;
   const offset = clampOffset(median(errors) * 1000);
-  return Math.abs(late) >= WORTH_FIXING_MS && offset !== offsetMs ? { late, offset } : null;
+  return offset !== offsetMs ? { late, offset } : null;
 }
 
 // Tap-along calibration.

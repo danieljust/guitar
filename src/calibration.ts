@@ -28,7 +28,8 @@ export function createCalibration(panel: HTMLElement, player: Player, use: (offs
     run++;
     stopClicks?.();
     stopClicks = null;
-    pad.hidden = true;
+    // Hidden but still taking its room, so that no button moves under a finger that is still tapping.
+    pad.style.visibility = 'hidden';
   }
 
   function finish() {
@@ -45,7 +46,8 @@ export function createCalibration(panel: HTMLElement, player: Player, use: (offs
           ? 'Not enough taps. Tap once for every click.'
           : 'Those taps were too uneven to measure. Tap once for every click, in time with the sound.';
     }
-    (found ? useButton : againButton).focus();
+    // Not a button: one Space or Enter too many must not choose anything.
+    panel.focus();
   }
 
   async function start() {
@@ -55,7 +57,7 @@ export function createCalibration(panel: HTMLElement, player: Player, use: (offs
     errors = [];
     lastTap = -Infinity;
     panel.hidden = false;
-    pad.hidden = false;
+    pad.style.visibility = '';
     useButton.hidden = againButton.hidden = true;
     text.textContent = `Tap with each click you hear. 0 of ${CALIBRATION_TAPS}`;
     pad.focus();
@@ -65,7 +67,8 @@ export function createCalibration(panel: HTMLElement, player: Player, use: (offs
     stopClicks = metronome.stop;
     const draw = () => {
       if (current !== run) return;
-      const now = player.speakerTime() - player.offset / 1000 - first;
+      // The clicks as the browser takes them to sound; the offset set before plays no part.
+      const now = player.speakerTime() - first;
       const since = now < 0 ? 1 : (now / CLICK_PERIOD) % 1;
       pad.style.setProperty('--pulse', String(Math.max(0, 1 - since * 4)));
       // The clicks have run out and the taps did not keep up.
@@ -96,10 +99,11 @@ export function createCalibration(panel: HTMLElement, player: Player, use: (offs
   });
   pad.addEventListener('contextmenu', (event) => event.preventDefault());
   window.addEventListener('keydown', (event) => {
-    if (panel.hidden || !stopClicks || !TAP_KEYS.includes(event.code) || event.repeat) return;
+    if (panel.hidden || !TAP_KEYS.includes(event.code)) return;
     if (event.target instanceof HTMLButtonElement && event.target !== pad) return;
+    // Space must not scroll the page either, during a run or just after it.
     event.preventDefault();
-    tap(event.timeStamp);
+    if (!event.repeat) tap(event.timeStamp);
   });
   document.addEventListener('visibilitychange', () => document.hidden && close());
   againButton.addEventListener('click', () => void start());
