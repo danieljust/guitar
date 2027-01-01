@@ -39,7 +39,7 @@ The factor applied to points, which grows with the Combo.
 _Avoid_: Bonus
 
 **Difficulty**:
-Easy, Normal or Hard, chosen by the player. It decides how many of a Track's Onsets become Notes.
+Easy, Normal or Hard, chosen by the player. It decides how far the Lead is simplified.
 _Avoid_: Level
 
 ### Music
@@ -55,6 +55,14 @@ _Avoid_: Using "beat" to mean Note
 **Onset**:
 The moment a sound starts in a Track, such as a drum hit or a plucked note. An Onset may become a Note, but most do not.
 _Avoid_: Beat, hit
+
+**Part**:
+A group of Onsets that a listener hears as one thing, such as the melody, the bass or the hi-hat.
+_Avoid_: Layer, band, voice, instrument
+
+**Lead**:
+The Part that the Chart follows at a given moment.
+_Avoid_: Main part, melody (the Lead may be drums)
 
 **Chart**:
 The complete set of Notes generated for one Track at one Difficulty.
