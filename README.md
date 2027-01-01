@@ -4,6 +4,10 @@ A single-player browser rhythm game. This is its first stage, the **Chart test p
 
 Your audio is analysed in the browser. It is never uploaded or stored.
 
+## Play along
+
+Press Play, then tap each String as a Note reaches the Strike line, or use the keys `D F G J K`. Keep a long Note down until it ends. **Watch** just shows the Chart, with Note clicks.
+
 ## Run, build, test
 
 Needs Node 22 or newer.
@@ -24,7 +28,9 @@ The build uses relative paths, so `dist/` works from any folder on a web server 
 - `src/analysis/`: pure functions, no DOM. `analyse(samples, sampleRate)`, `makeChart(analysis, difficulty)`, `scaleTempo`, `shiftBeats`. All tunable values are in `config.ts`.
 - `src/worker.ts`: runs the analysis off the page's thread.
 - `src/player.ts`: playback and clicks on the audio clock.
-- `src/highway.ts`: the canvas with the five Strings.
+- `src/highway.ts`: the canvas with the five Strings and the Hit effects.
+- `src/judge.ts`: pure functions that decide Hits, misses and the Combo.
+- `src/play.ts`: touches and keys while playing along.
 - `src/demo.ts`: the original built-in Track, synthesised in code.
 
 ## Known limits

@@ -27,7 +27,26 @@ p { margin: 0; }
 #message { color: var(--turquoise); }
 #message.error { color: #ffb4a8; }
 progress { width: 100%; accent-color: var(--turquoise); }
-canvas { flex: 1; min-height: 180px; width: 100%; background: rgba(0, 0, 0, 0.25); border-radius: 10px; }
+/* The Strings take every touch on them; the rest of the page scrolls as usual. */
+.stage { position: relative; flex: 1; min-height: 180px; }
+canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: rgba(0, 0, 0, 0.25);
+  border-radius: 10px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+#score { position: absolute; inset: 6px 0 auto; display: flex; flex-direction: column; align-items: center; pointer-events: none; text-shadow: 0 1px 3px #000; }
+#score[hidden] { display: none; }
+#score b { font-size: 34px; line-height: 1; }
+#score small { font-size: 11px; opacity: 0.7; }
+#score span { font-size: 13px; opacity: 0.85; }
 button, .button {
   display: inline-flex;
   align-items: center;
@@ -57,6 +76,7 @@ fieldset input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: po
 fieldset label:has(:checked) { background: var(--turquoise); color: var(--ground); font-weight: 700; }
 fieldset label:has(:focus-visible) { outline: 2px solid var(--cream); outline-offset: -3px; }
 .toggle, .row button:not(.primary) { flex: 1; }
+.volume + .toggle { flex: 0 0 auto; padding: 0 10px; }
 .toggle { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; border: 1px solid var(--edge); border-radius: 10px; cursor: pointer; }
 .toggle input { width: 20px; height: 20px; accent-color: var(--turquoise); }
 .volume { display: flex; flex: 1; align-items: center; gap: 10px; }

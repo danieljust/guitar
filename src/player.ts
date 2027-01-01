@@ -122,6 +122,14 @@ export class Player {
 
   /** Track time of what is coming out of the speaker now, for drawing. */
   heardPosition(): number {
+    return this.heardAt(performance.now());
+  }
+
+  /**
+   * Track time that was coming out of the speaker at this moment on the page's clock
+   * (an event's `timeStamp`), so that a press is judged against what was heard then.
+   */
+  heardAt(moment: number): number {
     const context = this.context;
     if (!this.playing || !context) return this.paused;
     const stamp = context.getOutputTimestamp?.();
@@ -131,7 +139,9 @@ export class Player {
       // Some browsers report nonsense around a resume.
       if (Math.abs(context.currentTime - estimate) < 0.5) heard = estimate;
     }
-    return this.anchor.offset + Math.max(0, heard - this.anchor.at);
+    // How long ago that was. Output latency is already allowed for in `heard`.
+    const ago = Math.max(0, performance.now() - moment) / 1000;
+    return this.anchor.offset + Math.max(0, heard - ago - this.anchor.at);
   }
 
   private renderLayer(kind: ClickKind) {

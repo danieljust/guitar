@@ -82,6 +82,17 @@ describe('Player', () => {
     expect(player.position()).toBeCloseTo(40.92);
   });
 
+  it('places an event at the Track time that was heard when it happened, allowing for latency once', async () => {
+    const player = await setUp();
+    Object.assign(Context.last, { outputLatency: 0.2 });
+    Context.last.currentTime += 5;
+    vi.spyOn(performance, 'now').mockReturnValue(9000);
+    // 5 s on the clock, less 0.08 s of lead-in and 0.2 s of latency.
+    expect(player.heardPosition()).toBeCloseTo(4.72);
+    expect(player.heardAt(8900)).toBeCloseTo(4.62);
+    vi.restoreAllMocks();
+  });
+
   it('stops, and does not start over, when sought to the end', async () => {
     const player = await setUp();
     starts.length = 0;

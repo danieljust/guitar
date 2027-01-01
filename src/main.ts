@@ -2,6 +2,7 @@ import './style.css';
 import { CHART, makeChart, scaleTempo, shiftBeats, type Analysis, type Difficulty, type Note } from './analysis';
 import { DEMO_RATE, demoTrack } from './demo';
 import { createHighway } from './highway';
+import { createPlay } from './play';
 import { Player, type ClickKind } from './player';
 import type { WorkerReply, WorkerRequest } from './worker';
 // Inlined as a blob, so that it also starts where the page has an opaque origin.
@@ -19,8 +20,13 @@ const seekBar = $<HTMLInputElement>('seek');
 const fileInput = $<HTMLInputElement>('file');
 const progressBar = $<HTMLProgressElement>('progress');
 
-const player = new Player(() => (playButton.textContent = 'Play'));
-const draw = createHighway($<HTMLCanvasElement>('highway'));
+const player = new Player(() => {
+  playButton.textContent = 'Play';
+  play.drop();
+});
+const canvas = $<HTMLCanvasElement>('highway');
+const highway = createHighway(canvas);
+const play = createPlay(canvas, $('score'), highway, player, () => notes);
 
 let original: Analysis | null = null;
 let analysis: Analysis | null = null;
@@ -46,6 +52,7 @@ const difficulty = () => document.querySelector<HTMLInputElement>('input[name="d
 function refresh() {
   if (!analysis) return;
   notes = makeChart(analysis, difficulty());
+  play.restart(player.heardPosition());
   // One click for a chord.
   player.setClicks('note', [...new Set(notes.map((n) => n.time))]);
   player.setClicks('beat', analysis.beats);
@@ -194,6 +201,8 @@ $('demo').addEventListener('click', loadDemo);
 
 async function toggle() {
   if (player.playing) return player.pause();
+  // From the top, whether for the first time or again.
+  if (player.position() === 0 || player.position() >= player.duration - 0.05) play.restart(0);
   await player.play();
   playButton.textContent = player.playing ? 'Pause' : 'Play';
 }
@@ -203,9 +212,12 @@ seekBar.addEventListener('input', () => (seeking = true));
 seekBar.addEventListener('change', () => {
   seeking = false;
   player.seek(Number(seekBar.value));
+  play.restart(Number(seekBar.value));
 });
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) player.pause();
+  if (!document.hidden) return;
+  player.pause();
+  play.drop();
 });
 $('difficulty').addEventListener('change', refresh);
 const scaleBy = (step: 0.5 | 2) => {
@@ -223,6 +235,18 @@ for (const kind of ['note', 'beat'] satisfies ClickKind[]) {
   box.addEventListener('change', () => player.setClicksEnabled(kind, box.checked));
   player.setClicksEnabled(kind, box.checked);
 }
+// Note clicks are remembered per mode: on for watching, off for playing along.
+const noteClicks = $<HTMLInputElement>('note-clicks');
+const clicksIn = { watch: true, play: false };
+const mode = () => document.querySelector<HTMLInputElement>('input[name="mode"]:checked')!.value as keyof typeof clicksIn;
+function applyMode() {
+  noteClicks.checked = clicksIn[mode()];
+  player.setClicksEnabled('note', noteClicks.checked);
+  play.setOn(mode() === 'play', player.heardPosition());
+}
+noteClicks.addEventListener('change', () => (clicksIn[mode()] = noteClicks.checked));
+$('mode').addEventListener('change', applyMode);
+applyMode();
 const volume = $<HTMLInputElement>('volume');
 volume.addEventListener('input', () => player.setVolume(Number(volume.value)));
 player.setVolume(Number(volume.value));
@@ -232,6 +256,7 @@ const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60))
 function frame() {
   if (player.playing) {
     if (player.position() >= player.duration) {
+      play.finish(player.duration);
       player.pause();
       player.seek(0);
     }
@@ -240,7 +265,8 @@ function frame() {
   const now = player.heardPosition();
   if (!seeking) seekBar.value = String(now);
   $('time').textContent = `${clock(seeking ? Number(seekBar.value) : now)} / ${clock(player.duration)}`;
-  draw(seeking ? Number(seekBar.value) : now, notes, analysis?.beats ?? [], player.playing);
+  const view = play.update(now);
+  highway.draw(seeking ? Number(seekBar.value) : now, notes, analysis?.beats ?? [], view);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

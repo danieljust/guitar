@@ -17,7 +17,10 @@
       <p id="track"></p>
       <div id="message" role="status"></div>
       <progress id="progress" max="1" value="0" hidden aria-label="Analysis progress"></progress>
-      <canvas id="highway" aria-label="Five Strings with falling Notes"></canvas>
+      <div class="stage">
+        <canvas id="highway" aria-label="Five Strings with falling Notes. Play with touch or the keys D F G J K."></canvas>
+        <output id="score" hidden><b>0</b><small>Combo</small><span></span></output>
+      </div>
 
       <div class="row">
         <input id="seek" type="range" min="0" max="0" step="0.01" value="0" aria-label="Position in the Track" />
@@ -33,11 +36,16 @@
         </fieldset>
       </div>
       <div class="row">
-        <label class="toggle"><input id="note-clicks" type="checkbox" checked />Note clicks</label>
-        <label class="toggle"><input id="beat-clicks" type="checkbox" />Beat clicks</label>
+        <fieldset id="mode">
+          <legend>Mode</legend>
+          <label><input type="radio" name="mode" value="watch" />Watch</label>
+          <label><input type="radio" name="mode" value="play" checked />Play along</label>
+        </fieldset>
+        <label class="toggle"><input id="note-clicks" type="checkbox" />Note clicks</label>
       </div>
       <div class="row">
         <label class="volume">Music<input id="volume" type="range" min="0" max="1" step="0.05" value="0.8" /></label>
+        <label class="toggle"><input id="beat-clicks" type="checkbox" />Beat clicks</label>
       </div>
       <div class="row">
         <button id="half" type="button" disabled>Half tempo</button>
