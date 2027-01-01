@@ -63,6 +63,7 @@ export function pickOnsets(s: Spectrum, envelope: Float32Array, median: Float32A
     return {
       time: Math.max(0, (n + shift) * s.hopSeconds + ANALYSIS.onsetDelay),
       strength: envelope[n],
+      contrast: flux[n] / (median[n] + 1e-6),
       brightness: s.brightness[n],
       low: s.lowShare[n],
       sustain: sustain(s, n, kept[i + 1]),

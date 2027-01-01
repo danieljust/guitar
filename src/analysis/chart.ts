@@ -44,7 +44,7 @@ export function makeChart(analysis: Analysis, difficulty: Difficulty): Note[] {
   const followed = followLead(slots, parts);
   const lead = grid ? repair(followed, faint, parts) : followed;
   const kept = grid ? simplify(lead, analysis.duration, grid, level) : spaceOut(lead, level);
-  const carried = carry(kept, slots, faint, grid, level, analysis.duration);
+  const carried = carry(kept, slots, faint, parts, grid, level, analysis.duration);
   const timed = retime(carried, level, analysis.duration);
   return assignStrings(addHolds(timed, grid, level, analysis.duration), level);
 }
@@ -284,12 +284,13 @@ function spaceOut(lead: Selected[], level: Level): Selected[] {
  * be heard. Rests are carried by every Beat that has a sound (on Easy, the first and third of the bar); where
  * that leaves too long a stretch, by the sound on the coarsest layer nearest its middle.
  */
-function carry(kept: Selected[], slots: Slot[], faint: Slot[], grid: Grid | null, level: Level, duration: number): Selected[] {
+function carry(kept: Selected[], slots: Slot[], faint: Slot[], parts: Membership, grid: Grid | null, level: Level, duration: number): Selected[] {
   if (!kept.length) return kept;
   const beat = grid ? grid.beat : 0.5;
   const limit = level.longestRest * beat * 1.05;
+  // Only a real attack may fill a rest: noise is full of faint ripples.
   const sounds = [...slots, ...faint]
-    .filter((s) => s.time >= CHART.leadIn && s.time < duration - 0.05)
+    .filter((s) => parts.standsOut(s.onset) && s.time >= CHART.leadIn && s.time < duration - 0.05)
     .sort((a, b) => a.time - b.time);
   const pulse = level.longestRest > 2 ? 1 : 2;
 
@@ -301,7 +302,7 @@ function carry(kept: Selected[], slots: Slot[], faint: Slot[], grid: Grid | null
   };
 
   // After the last Note the music is over with the last sound, not with the file.
-  const last = slots.reduce((latest, s) => Math.max(latest, s.time), 0);
+  const last = sounds.reduce((latest, s) => Math.max(latest, s.time), 0);
   const result: Selected[] = [];
   let next = 0;
   kept.forEach((note, index) => {
@@ -329,12 +330,12 @@ function carry(kept: Selected[], slots: Slot[], faint: Slot[], grid: Grid | null
     for (const s of fill) if (!chosen.length || s.time - chosen[chosen.length - 1].time >= level.gapAny) chosen.push(s);
     for (;;) {
       const times = [from, ...chosen.map((s) => s.time), until];
-      const i = times.findIndex((t, j) => j && t - times[j - 1] > limit);
+      const between = (i: number) => inside.filter((s) => s.time - times[i - 1] >= level.gapAny && times[i] - s.time >= level.gapAny);
+      // A stretch with nothing audible in it (a silence, or one long sound) stays empty; later ones do not.
+      const i = times.findIndex((t, j) => j && t - times[j - 1] > limit && between(j).length);
       if (i < 0) break;
       const middle = (times[i - 1] + times[i]) / 2;
-      const options = inside.filter((s) => s.time - times[i - 1] >= level.gapAny && times[i] - s.time >= level.gapAny);
-      // Nothing audible here: a long silence, or one long sound.
-      if (!options.length) break;
+      const options = between(i);
       const rank = (s: Slot) => (grid ? layer(s.tick) : 0);
       options.sort((a, b) => rank(a) - rank(b) || Math.abs(a.time - middle) - Math.abs(b.time - middle) || a.time - b.time);
       chosen.push(options[0]);
@@ -418,6 +419,7 @@ function assignStrings(selected: Selected[], level: Level): Note[] {
   ];
   let hold: { until: number; thumb: number; string: number } | null = null;
   let previous = { time: -Infinity, string: 2, thumb: RIGHT, height: 0, repeats: 0 };
+  let released = -Infinity;
   const bars = new Map<string, number[]>();
   let reuse: number[] | undefined;
   let bar = NaN;
@@ -434,7 +436,10 @@ function assignStrings(selected: Selected[], level: Level): Note[] {
       reuse = bars.get(barKey);
       barNotes = [];
     }
-    if (hold && c.time >= hold.until) hold = null;
+    if (hold && c.time >= hold.until) {
+      released = hold.until;
+      hold = null;
+    }
 
     const around = selected.slice(Math.max(0, index - 24), index + 24).filter((o) => Math.abs(o.time - c.time) < 4).map(height);
     const range = Math.max(...around) - Math.min(...around);
@@ -472,7 +477,7 @@ function assignStrings(selected: Selected[], level: Level): Note[] {
     put(string, thumb, c.duration);
     barNotes.push(string);
     if (c.duration) hold = { until: c.time + c.duration, thumb, string };
-    if (c.chord && !hold) {
+    if (c.chord && !hold && c.time - released >= level.gapAny) {
       const other = thumb === LEFT ? RIGHT : LEFT;
       const options = (other === RIGHT ? [3, 4] : [1, 0]).filter((s) => s !== string && c.time - lastOn[s] >= level.gapSame - 1e-9);
       if (options.length) put(options.sort((a, b) => counts[a] - counts[b])[0], other, 0);

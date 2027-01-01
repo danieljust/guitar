@@ -104,3 +104,12 @@ describe('tempo correction', () => {
     expect(makeChart(scaleTempo(result, 0.5), 'easy')).not.toEqual(makeChart(result, 'easy'));
   });
 });
+
+it('puts no Notes on a long stretch of hiss', () => {
+  const { mix } = drums(120, 12);
+  const long = new Mix(45);
+  long.data.set(mix.data);
+  long.noise(0.05, 12, 45);
+  const chart = makeChart(analyse(long.data, long.rate), 'normal');
+  expect(chart.filter((n) => n.time > 13).length).toBeLessThan(5);
+});

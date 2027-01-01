@@ -4,7 +4,7 @@ import { makeChart, LEVELS, type Analysis, type Note, type Onset } from '../src/
 
 /** A drum hit unless given a `tone`. */
 const onset = (time: number, extra: Partial<Onset> = {}): Onset => ({
-  time, strength: 1, brightness: 0.5, sustain: 0, low: 0.2, thump: 1, noise: 0, width: 0, tone: 0, pitch: 0, ...extra,
+  time, strength: 1, contrast: 100, brightness: 0.5, sustain: 0, low: 0.2, thump: 1, noise: 0, width: 0, tone: 0, pitch: 0, ...extra,
 });
 /** A note of a melody, which is the only thing that can be held. */
 const note = (time: number, extra: Partial<Onset> = {}) => onset(time, { thump: 0, tone: 0.2, pitch: 9, ...extra });
@@ -34,10 +34,10 @@ it.each([
 
 it('follows the melody over the drums, and gives every one of its sounds a Note', () => {
   const drums = Array.from({ length: 68 }, (_, i) => onset(i / 2));
-  const melody = Array.from({ length: 17 }, (_, i) => note(0.25 + i * 2, { pitch: 9 + (i % 4) / 12 }));
+  const melody = Array.from({ length: 34 }, (_, i) => note(0.25 + i, { pitch: 9 + (i % 4) / 12 }));
   const chart = makeChart(track(34, [...drums, ...melody].sort((a, b) => a.time - b.time)), 'hard');
-  // The last, cut-off section has only one melody note.
-  const expected = melody.slice(1, -1).map((o) => o.time);
+  // The first is before the Chart starts, the last after the Track ends.
+  const expected = melody.slice(2).map((o) => o.time);
   expect(expected.filter((time) => !chart.some((n) => n.time === time))).toEqual([]);
   // Between them, the Beats carry the pulse: nothing else is charted on the off-beats.
   expect(chart.filter((n) => (n.time * 2) % 1 !== 0).map((n) => n.time)).toEqual(expected);
@@ -107,4 +107,26 @@ it.each([
   const last = chart[chart.length - 1];
   expect(last.duration).toBeGreaterThan(0.5);
   expect(last.time + last.duration).toBeLessThanOrEqual(12);
+});
+
+it('carries later rests after one with nothing to fill it', () => {
+  // A melody, three seconds of nothing, then faint hats with another rest in them.
+  const melody = Array.from({ length: 32 }, (_, i) => note(2 + i / 2));
+  const hats = Array.from({ length: 16 }, (_, i) => onset(21 + i / 2, { thump: 0, noise: 0.05 }));
+  const times = makeChart(track(30, [...melody, ...hats]), 'normal').map((n) => n.time);
+  expect(times.filter((t) => t >= 21).length).toBeGreaterThan(6);
+});
+
+it('puts no Note on ripples in noise', () => {
+  const melody = Array.from({ length: 16 }, (_, i) => note(2 + i / 2));
+  const ripples = Array.from({ length: 40 }, (_, i) => onset(10 + i / 2, { contrast: 2 }));
+  const analysis = { ...track(30, [...melody, ...ripples, note(29)]), weak: ripples };
+  expect(makeChart(analysis, 'hard').filter((n) => n.time > 10 && n.time < 29)).toEqual([]);
+});
+
+it('follows the rhythm, not a few stray tones in it', () => {
+  // A riff on every half Beat, of which one note in six reads as pitched.
+  const onsets = Array.from({ length: 120 }, (_, i) => (i % 6 ? onset(2 + i / 4) : note(2 + i / 4)));
+  const chart = makeChart(track(34, onsets), 'hard');
+  expect(chart.length).toBeGreaterThan(110);
 });

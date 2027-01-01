@@ -3,15 +3,19 @@ import { PARTS } from './config';
 import type { Onset } from './types';
 
 /**
- * `rhythm` is kick, bass, snare and clap: heard as one line, the backbeat. `any` is every Onset, for a passage
- * whose sounds fit no Part, such as a very quiet intro: it must not be left empty.
+ * `rhythm` is the drums, bass and riff heard as one line: everything but a bare hi-hat. `hats` is the rest,
+ * followed only when there is nothing else.
  */
-export type Part = 'melody' | 'rhythm' | 'hats' | 'any';
+export type Part = 'melody' | 'rhythm' | 'hats';
 
 /** Whether a sound belongs to a Part: clearly, or only faintly enough to complete a repeated pattern. */
 export interface Membership {
   has(onset: Onset, part: Part): boolean;
   faintly(onset: Onset, part: Part): boolean;
+  /** A burst across the spectrum that does not ring on: its random peaks can pass for pitch. */
+  snare(onset: Onset): boolean;
+  /** An attack that is a sound of its own rather than a ripple in noise. */
+  standsOut(onset: Onset): boolean;
 }
 
 /** `share` of the way up the sorted values. */
@@ -24,7 +28,6 @@ export function membership(onsets: Onset[]): Membership {
   const threshold = (values: number[], { floor, share }: { floor: number; share: number }) => Math.max(floor, share * quantile(values, 0.9));
   const thump = threshold(onsets.map((o) => o.thump), PARTS.thump);
   const noise = threshold(onsets.map((o) => o.noise), PARTS.noise);
-  const hats = threshold(onsets.map((o) => o.noise), PARTS.hats);
   const tonal = onsets.filter((o) => o.tone >= PARTS.tone.floor);
   const global = PARTS.tone.global * quantile(tonal.map((o) => o.tone), 0.75);
 
@@ -41,32 +44,39 @@ export function membership(onsets: Onset[]): Membership {
     return value;
   };
 
+  // In a dense run each attack sits in the noise of the last, so a loud one needs to stand out less.
+  const loud = PARTS.loudShare * quantile(onsets.map((o) => o.strength), 0.9);
+  const standsOut = (o: Onset) => o.contrast >= PARTS.contrast || (o.contrast >= PARTS.loudContrast && o.strength >= loud);
+  const hat = (o: Onset) => o.noise >= noise && o.width < PARTS.snareWidth && o.thump < thump && o.tone < PARTS.tone.floor;
   const test = (o: Onset, part: Part, ease: number) => {
-    if (part === 'any') return true;
+    if (!standsOut(o)) return false;
     if (part === 'melody') return o.tone >= ease * toneAt(o.time);
-    const snare = o.noise >= ease * noise && o.width >= ease * PARTS.snareWidth;
-    if (part === 'rhythm') return snare || o.thump >= ease * thump;
-    return o.noise >= ease * hats;
+    return (part === 'hats') === hat(o);
   };
-  return { has: (o, part) => test(o, part, 1), faintly: (o, part) => test(o, part, 0.5) };
+  const snare = (o: Onset) => o.noise >= noise && o.width >= PARTS.snareWidth && o.sustain < PARTS.rings;
+  return { has: (o, part) => test(o, part, 1), faintly: (o, part) => test(o, part, 0.5), snare, standsOut };
 }
 
 /**
- * The Lead of each section, given the sounds in it. A clear melody comes first, then the rhythm of the
- * drums and bass, and hats only when there is nothing else.
+ * The Lead of each section, given the sounds in it. A melody comes first, but only if it is a line that
+ * carries the section and not a few stray tones; otherwise the rhythm, and hats only when there is nothing else.
  */
 export function chooseLeads(sections: Onset[][], parts: Membership): (Part | null)[] {
   let previous: Part | null = null;
   return sections.map((sounds) => {
     const count = (part: Part) => sounds.filter((o) => parts.has(o, part)).length;
-    const melody = count('melody');
+    const pitched = sounds.filter((o) => parts.has(o, 'melody'));
+    // Drum hits alone must not make a passage look pitched.
+    const melody = pitched.every((o) => parts.snare(o)) ? 0 : pitched.length;
+    const rhythm = count('rhythm');
+    const needed = previous === 'melody' ? PARTS.stay : PARTS.enough;
+    // Long notes carry a passage however few they are.
+    const ringing = sounds.reduce((sum, o) => sum + (parts.has(o, 'melody') ? o.sustain : 0), 0);
+    const carries = melody >= (previous === 'melody' ? PARTS.carries / 2 : PARTS.carries) * rhythm || (sounds.length > 1 && ringing >= (sounds[sounds.length - 1].time - sounds[0].time) / 2);
     // Where most of what sounds is pitched, even a few notes are the thing to follow.
-    const clear = melody >= PARTS.enough || (melody > 0 && melody >= sounds.length / 2);
-    let lead: Part | null;
-    if (clear || (previous === 'melody' && melody >= PARTS.stay)) lead = 'melody';
-    else if (count('rhythm') >= PARTS.stay) lead = 'rhythm';
-    else lead = (['hats', 'rhythm', 'melody'] as const).find((part) => count(part) > 0) ?? (sounds.length ? 'any' : null);
-    if (lead !== 'any') previous = lead ?? previous;
+    const clear = carries && (melody >= needed || (melody > 0 && melody >= sounds.length / 2));
+    const lead: Part | null = clear ? 'melody' : rhythm >= PARTS.stay ? 'rhythm' : count('hats') ? 'hats' : rhythm ? 'rhythm' : null;
+    previous = lead ?? previous;
     return lead;
   });
 }

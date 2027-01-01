@@ -4,6 +4,8 @@ export interface Onset {
   time: number;
   /** Relative loudness of the attack; only comparable within one Track. */
   strength: number;
+  /** How far the attack stands above the sound around it: a few times at most in hiss, far more for a note. */
+  contrast: number;
   /** 0 (low) to 1 (high): where the new energy sits in the spectrum. */
   brightness: number;
   /** Seconds the pitched part of the sound keeps ringing; 0 for percussion. */

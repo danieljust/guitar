@@ -114,7 +114,7 @@ it('moves a grid tracked on the off-beat to where the snares are', () => {
   const onsets: Onset[] = [];
   const at = (time: number, loud: number, low: number, brightness: number) => {
     envelope[Math.round(time / hopSeconds)] = loud;
-    onsets.push({ time, strength: loud, brightness, low, sustain: 0, thump: 0, noise: 0, width: 0, tone: 0, pitch: 0 });
+    onsets.push({ time, strength: loud, contrast: 100, brightness, low, sustain: 0, thump: 0, noise: 0, width: 0, tone: 0, pitch: 0 });
   };
   for (let i = 0; i < 56; i++) {
     const beat = 1 + i / 2;

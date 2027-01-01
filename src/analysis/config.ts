@@ -66,22 +66,30 @@ export interface Level {
 
 export const LEVELS: Record<Difficulty, Level> = {
   easy: { ceiling: 2, gapAny: 0.4, gapSame: 0.6, longestRest: 4, chords: false, holdShare: 0.1, holdMinBeats: 1, tapsDuringHold: false },
-  normal: { ceiling: 3.5, gapAny: 0.22, gapSame: 0.35, longestRest: 2, chords: false, holdShare: 0.15, holdMinBeats: 0.5, tapsDuringHold: true },
+  normal: { ceiling: 3.5, gapAny: 0.17, gapSame: 0.35, longestRest: 2, chords: false, holdShare: 0.15, holdMinBeats: 0.5, tapsDuringHold: true },
   hard: { ceiling: 5.5, gapAny: 0.14, gapSame: 0.25, longestRest: 2, chords: true, holdShare: 0.15, holdMinBeats: 0.5, tapsDuringHold: true },
 };
 
 /** Which Onsets make up each Part. Shares are of the Track's loud end for that measure; floors are absolute. */
 export const PARTS = {
+  /** How far an attack must stand out of its surroundings to count at all; steady noise does not. */
+  contrast: 5,
+  /** What is enough for an attack at least `loudShare` as strong as the Track's loud ones. */
+  loudContrast: 3.5,
+  loudShare: 0.15,
   tone: { floor: 0.015, local: 0.4, global: 0.2 },
   thump: { floor: 0.25, share: 0.35 },
-  noise: { floor: 0.12, share: 0.6 },
-  hats: { floor: 0.08, share: 0.3 },
+  noise: { floor: 0.08, share: 0.3 },
   snareWidth: 0.25,
+  /** Seconds a pitched sound rings, at least, where a drum does not. */
+  rings: 0.1,
   /** Seconds either side over which the loudness of the melody is judged. */
   localSeconds: 8,
-  /** Onsets of a Part that make it worth following for a section, and fewer that keep it the Lead. */
+  /** Melody Onsets that make it worth following for a section, and fewer that keep it the Lead. */
   enough: 4,
   stay: 2,
+  /** A melody carries a section only if it has this share of what could be followed there. */
+  carries: 0.25,
 };
 
 export const CHART = {

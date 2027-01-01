@@ -10,6 +10,8 @@ export interface Counts {
   melody: [number, number];
   /** Lead Onsets without a Note although their metrical layer is kept. */
   holes: [number, number];
+  /** Lead Onsets in a metrical layer a section leaves out altogether: not holes, but taps not there. */
+  dropped: [number, number];
   /** Sections in which the Notes follow the intended Lead. */
   lead: [number, number];
   /** Notes that are neither on the Lead nor carrying the pulse through its rest. */
@@ -27,7 +29,7 @@ export interface Counts {
 const has = (times: number[], t: number, near = NEAR) => times.some((x) => Math.abs(x - t) <= near);
 
 export function measure(song: Arrangement, chart: Note[]): Counts {
-  const counts: Counts = { melody: [0, 0], holes: [0, 0], lead: [0, 0], stray: [0, 0], repeats: [0, 0], unreal: [0, 0], longest: 0, errors: [] };
+  const counts: Counts = { melody: [0, 0], holes: [0, 0], dropped: [0, 0], lead: [0, 0], stray: [0, 0], repeats: [0, 0], unreal: [0, 0], longest: 0, errors: [] };
   const { beat, offset } = song;
   const times = [...new Set(chart.map((n) => n.time))];
   const beatsFrom = (t: number) => (t - offset) / beat;
@@ -86,7 +88,11 @@ export function measure(song: Arrangement, chart: Note[]): Counts {
       const members = onsets.filter((t) => layer(t) === kind);
       const missed = members.filter((t) => !has(notes, t)).length;
       // Beats can never be dropped; a finer layer is kept if any of it is there.
-      if (kind && missed === members.length) continue;
+      counts.dropped[1] += members.length;
+      if (kind && missed === members.length) {
+        counts.dropped[0] += missed;
+        continue;
+      }
       counts.holes[0] += missed;
       counts.holes[1] += members.length;
     }
@@ -120,6 +126,7 @@ export function add(a: Counts, b: Counts): Counts {
   return {
     melody: pair('melody'),
     holes: pair('holes'),
+    dropped: pair('dropped'),
     lead: pair('lead'),
     stray: pair('stray'),
     repeats: pair('repeats'),
