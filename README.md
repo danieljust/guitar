@@ -1,1 +1,33 @@
-# guitar
+# Fivestring (working title)
+
+A single-player browser rhythm game. This is its first stage, the **Chart test page**: load a Track, and judge by ear and eye whether the generated Charts feel good. Terms are in [GLOSSARY.md](GLOSSARY.md), the plan in [docs/spec.md](docs/spec.md).
+
+Your audio is analysed in the browser. It is never uploaded or stored.
+
+## Run, build, test
+
+Needs Node 22 or newer.
+
+```sh
+npm ci
+npm run dev        # development server
+npm run build      # type check, then static files in dist/
+npm run preview    # serve dist/
+npm test
+npm run typecheck
+```
+
+The build uses relative paths, so `dist/` works from any folder on a web server (not from `file://`). To try it on a phone on the same network, run `npm run dev -- --host`.
+
+## Code
+
+- `src/analysis/`: pure functions, no DOM. `analyse(samples, sampleRate)`, `makeChart(analysis, difficulty)`, `scaleTempo`. All tunable values are in `config.ts`.
+- `src/worker.ts`: runs the analysis off the page's thread.
+- `src/player.ts`: playback and clicks on the audio clock.
+- `src/highway.ts`: the canvas with the five Strings.
+- `src/demo.ts`: the original built-in Track, synthesised in code.
+
+## Known limits
+
+- The tempo search favours music in two or four; half or double tempo can be corrected on the page.
+- Charts follow one steady pulse. Where none is found, Notes sit on the raw Onsets.

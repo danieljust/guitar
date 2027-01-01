@@ -1,0 +1,214 @@
+import './style.css';
+import { CHART, makeChart, scaleTempo, type Analysis, type Difficulty, type Note } from './analysis';
+import { DEMO_RATE, demoTrack } from './demo';
+import { createHighway } from './highway';
+import { Player, type ClickKind } from './player';
+import type { WorkerReply, WorkerRequest } from './worker';
+
+const MAX_SECONDS = 8 * 60;
+const ANALYSIS_RATE = 22050;
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const playButton = $<HTMLButtonElement>('play');
+const halfButton = $<HTMLButtonElement>('half');
+const doubleButton = $<HTMLButtonElement>('double');
+const seekBar = $<HTMLInputElement>('seek');
+const fileInput = $<HTMLInputElement>('file');
+const progressBar = $<HTMLProgressElement>('progress');
+
+const player = new Player(() => (playButton.textContent = 'Play'));
+const draw = createHighway($<HTMLCanvasElement>('highway'));
+
+let original: Analysis | null = null;
+let analysis: Analysis | null = null;
+let notes: Note[] = [];
+let tempoFactor = 1;
+let seeking = false;
+let loadId = 0;
+let worker: Worker | null = null;
+
+class Problem extends Error {}
+const tooLong = () => new Problem('That file is longer than 8 minutes. Choose a shorter one.');
+
+function say(text: string, error = false) {
+  const element = $('message');
+  element.textContent = text;
+  element.classList.toggle('error', error);
+}
+
+const difficulty = () => document.querySelector<HTMLInputElement>('input[name="difficulty"]:checked')!.value as Difficulty;
+
+/** Regenerates the Chart and everything that depends on it; playback carries on. */
+function refresh() {
+  if (!analysis) return;
+  notes = makeChart(analysis, difficulty());
+  // One click for a chord.
+  player.setClicks('note', [...new Set(notes.map((n) => n.time))]);
+  player.setClicks('beat', analysis.beats);
+  const hasBeats = analysis.beats.length > 1;
+  $('tempo').textContent = hasBeats ? `${analysis.tempo.toFixed(1)} BPM` : 'none';
+  const trusted = analysis.beatConfidence >= CHART.minBeatConfidence;
+  $('confidence').textContent = `${Math.round(analysis.beatConfidence * 100)}%${trusted ? '' : ' (low)'}`;
+  $('density').textContent = (notes.length / (analysis.duration || 1)).toFixed(2);
+  $('holds').textContent = String(notes.filter((n) => n.duration).length);
+  halfButton.disabled = !hasBeats || tempoFactor <= 0.5;
+  doubleButton.disabled = !hasBeats || tempoFactor >= 2;
+}
+
+function correctTempo(step: 0.5 | 2) {
+  if (!original) return;
+  tempoFactor *= step;
+  analysis = tempoFactor === 1 ? original : scaleTempo(original, tempoFactor as 0.5 | 2);
+  refresh();
+}
+
+async function toMono(track: AudioBuffer): Promise<Float32Array> {
+  const offline = new OfflineAudioContext(1, Math.ceil(track.duration * ANALYSIS_RATE), ANALYSIS_RATE);
+  const source = offline.createBufferSource();
+  source.buffer = track;
+  source.connect(offline.destination);
+  source.start();
+  return (await offline.startRendering()).getChannelData(0);
+}
+
+function analyseInWorker(samples: Float32Array): Promise<Analysis> {
+  worker?.terminate();
+  const current = (worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }));
+  return new Promise((resolve, reject) => {
+    current.onerror = () => reject(new Problem('The analysis failed. This file may be too large for this device.'));
+    current.onmessage = ({ data }: MessageEvent<WorkerReply>) => {
+      if ('progress' in data) progressBar.value = 0.15 + 0.85 * data.progress;
+      else {
+        current.terminate();
+        resolve(data.analysis);
+      }
+    };
+    const request: WorkerRequest = { samples, sampleRate: ANALYSIS_RATE };
+    current.postMessage(request, [samples.buffer as ArrayBuffer]);
+  });
+}
+
+async function load(name: string, decode: () => Promise<AudioBuffer>) {
+  const id = ++loadId;
+  worker?.terminate();
+  player.pause();
+  say(`Analysing ${name}...`);
+  progressBar.hidden = false;
+  progressBar.value = 0.02;
+  playButton.disabled = true;
+  try {
+    const track = await decode();
+    if (id !== loadId) return;
+    if (track.duration > MAX_SECONDS) throw tooLong();
+    progressBar.value = 0.08;
+    const samples = await toMono(track);
+    if (id !== loadId) return;
+    progressBar.value = 0.15;
+    const started = performance.now();
+    const result = await analyseInWorker(samples);
+    if (id !== loadId) return;
+    if (!result.onsets.length)
+      throw new Problem(result.loudness < -50 ? 'That file is silent, so there is nothing to play.' : 'No Notes could be found in that file.');
+    console.info(`Analysed ${result.duration.toFixed(0)} s of audio in ${((performance.now() - started) / 1000).toFixed(2)} s`);
+    player.load(track);
+    original = analysis = result;
+    tempoFactor = 1;
+    seekBar.max = String(track.duration);
+    $('track').textContent = name;
+    say('');
+    refresh();
+  } catch (error) {
+    if (id !== loadId) return;
+    console.warn(error);
+    say(error instanceof Problem ? error.message : 'That file could not be decoded. Try an MP3, M4A, WAV or OGG file.', true);
+  }
+  progressBar.hidden = true;
+  playButton.disabled = !analysis;
+}
+
+/** Reads the length from the file header, so that a huge file is refused before it fills memory. */
+function headerDuration(file: File): Promise<number> {
+  return new Promise((resolve) => {
+    const audio = new Audio();
+    const url = URL.createObjectURL(file);
+    const done = (seconds: number) => {
+      clearTimeout(timer);
+      URL.revokeObjectURL(url);
+      resolve(seconds);
+    };
+    const timer = setTimeout(() => done(0), 3000);
+    audio.onloadedmetadata = () => done(Number.isFinite(audio.duration) ? audio.duration : 0);
+    audio.onerror = () => done(0);
+    audio.preload = 'metadata';
+    audio.src = url;
+  });
+}
+
+function loadDemo() {
+  void load('Five Lamps (built-in demo)', async () => {
+    const data = demoTrack();
+    const buffer = new AudioBuffer({ length: data.length, sampleRate: DEMO_RATE, numberOfChannels: 1 });
+    buffer.copyToChannel(data, 0);
+    return buffer;
+  });
+}
+
+fileInput.addEventListener('change', () => {
+  const file = fileInput.files?.[0];
+  fileInput.value = '';
+  if (!file) return;
+  // Created here, inside the user's gesture.
+  const context = player.audio();
+  void load(file.name, async () => {
+    if ((await headerDuration(file)) > MAX_SECONDS) throw tooLong();
+    return context.decodeAudioData(await file.arrayBuffer());
+  });
+});
+
+$('demo').addEventListener('click', loadDemo);
+
+async function toggle() {
+  if (player.playing) return player.pause();
+  await player.play();
+  playButton.textContent = player.playing ? 'Pause' : 'Play';
+}
+playButton.addEventListener('click', () => void toggle());
+// A seek pauses and restarts the sources, so restore the label afterwards.
+seekBar.addEventListener('input', () => (seeking = true));
+seekBar.addEventListener('change', () => {
+  seeking = false;
+  player.seek(Number(seekBar.value));
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) player.pause();
+});
+$('difficulty').addEventListener('change', refresh);
+halfButton.addEventListener('click', () => correctTempo(0.5));
+doubleButton.addEventListener('click', () => correctTempo(2));
+for (const kind of ['note', 'beat'] satisfies ClickKind[]) {
+  const box = $<HTMLInputElement>(`${kind}-clicks`);
+  box.addEventListener('change', () => player.setClicksEnabled(kind, box.checked));
+  player.setClicksEnabled(kind, box.checked);
+}
+const volume = $<HTMLInputElement>('volume');
+volume.addEventListener('input', () => player.setVolume(Number(volume.value)));
+player.setVolume(Number(volume.value));
+
+const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+function frame() {
+  if (player.playing) {
+    if (player.position() >= player.duration) {
+      player.pause();
+      player.seek(0);
+    }
+    playButton.textContent = player.playing ? 'Pause' : 'Play';
+  }
+  const now = player.heardPosition();
+  if (!seeking) seekBar.value = String(now);
+  $('time').textContent = `${clock(seeking ? Number(seekBar.value) : now)} / ${clock(player.duration)}`;
+  draw(seeking ? Number(seekBar.value) : now, notes, analysis?.beats ?? [], player.playing);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+loadDemo();
