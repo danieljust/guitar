@@ -31,7 +31,9 @@ Agreed with the owner on 2027-01-01. Terms are defined in [GLOSSARY.md](../GLOSS
 
 ## Look
 
-- Five vertical Strings that visibly vibrate when a Note is hit.
+- Five vertical Strings that vibrate only when the player hits a Note, never for a stray tap, a miss or a passing Note.
+- Every Hit gets an immediate burst at the Strike line, plus a short phone vibration where the browser supports it.
+- Strike line targets are 30% larger than a Note.
 - One palette per Track. Tempo, loudness and Onset density combine into one "heat" value, from deep blue through violet to red-orange. The fingerprint shifts the shade. Blend between hand-picked palettes so Notes always stand out.
 - The palette glows brighter as the Multiplier grows.
 
