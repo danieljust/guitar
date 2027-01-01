@@ -7,6 +7,8 @@ interface Candidate {
   time: number;
   onset: Onset;
   score: number;
+  /** A strong sound on a Beat: kept ahead of anything between Beats. */
+  main: boolean;
   /** Ticks (twelfths of a Beat) since the first Beat of the first bar; NaN without a trusted grid. */
   tick: number;
 }
@@ -57,7 +59,7 @@ function makeGrid(analysis: Analysis, division: number): Grid | null {
 
 /** For each Beat, whether its phrase is swung or in triplets: whichever explains the off-beat Onsets better. */
 function tripletBeats({ onsets }: Analysis, beats: number[]): boolean[] {
-  const phrases: { straight: number; triplet: number; count: number }[] = [];
+  const phrases: { straight: number; triplet: number; onThirds: number; all: number; count: number }[] = [];
   let i = 0;
   for (const { time, strength } of onsets) {
     while (i + 2 < beats.length && beats[i + 1] <= time) i++;
@@ -66,17 +68,23 @@ function tripletBeats({ onsets }: Analysis, beats: number[]): boolean[] {
     if (Math.min(at, 1 - at) * length < CHART.snapTolerance) continue;
     const fit = (positions: number[]) =>
       strength * Math.max(0, 1 - (Math.min(...positions.map((p) => Math.abs(at - p))) * length) / CHART.subdivisionError);
-    const phrase = (phrases[Math.floor(i / CHART.phraseBeats)] ??= { straight: 0, triplet: 0, count: 0 });
+    const phrase = (phrases[Math.floor(i / CHART.phraseBeats)] ??= { straight: 0, triplet: 0, onThirds: 0, all: 0, count: 0 });
     phrase.straight += fit([0.25, 0.5, 0.75]);
-    phrase.triplet += fit([1 / 3, 2 / 3]);
+    const third = fit([1 / 3, 2 / 3]);
+    phrase.triplet += third;
+    phrase.onThirds += third > 0 ? strength : 0;
+    phrase.all += strength;
     phrase.count++;
   }
-  const total = { straight: 0, triplet: 0 };
+  const total = { straight: 0, triplet: 0, onThirds: 0, all: 0 };
   for (const p of Object.values(phrases)) {
     total.straight += p.straight;
     total.triplet += p.triplet;
+    total.onThirds += p.onThirds;
+    total.all += p.all;
   }
-  const decide = (p: typeof total) => p.triplet > CHART.tripletBias * p.straight;
+  // Dense sixteenths also come near thirds now and then; swing and triplets put nearly everything there.
+  const decide = (p: typeof total) => p.triplet > CHART.tripletBias * p.straight && p.onThirds > CHART.tripletShare * p.all;
   const overall = decide(total);
   return beats.map((_, beat) => {
     const phrase = phrases[Math.floor(beat / CHART.phraseBeats)];
@@ -95,7 +103,7 @@ function scoreCandidates(analysis: Analysis, grid: Grid | null): Candidate[] {
       while (i + 1 < grid.times.length && Math.abs(grid.times[i + 1] - onset.time) <= Math.abs(grid.times[i] - onset.time)) i++;
       if (Math.abs(grid.times[i] - onset.time) > CHART.snapTolerance) continue;
       const held = byIndex.get(i);
-      if (!held || onset.strength > held.onset.strength) byIndex.set(i, { time: grid.times[i], onset, score: 0, tick: grid.ticks[i] });
+      if (!held || onset.strength > held.onset.strength) byIndex.set(i, { time: grid.times[i], onset, score: 0, main: false, tick: grid.ticks[i] });
     }
     snapped = [...byIndex.values()];
     // The bar starts on whichever of four Beats gets the most bass.
@@ -105,7 +113,7 @@ function scoreCandidates(analysis: Analysis, grid: Grid | null): Candidate[] {
     const downbeat = phases.indexOf(Math.max(...phases));
     for (const c of snapped) c.tick -= downbeat * BEAT;
   } else {
-    snapped = onsets.map((onset) => ({ time: onset.time, onset, score: 0, tick: NaN }));
+    snapped = onsets.map((onset) => ({ time: onset.time, onset, score: 0, main: false, tick: NaN }));
   }
 
   let lo = 0;
@@ -115,6 +123,7 @@ function scoreCandidates(analysis: Analysis, grid: Grid | null): Candidate[] {
     for (let j = lo; j < onsets.length && onsets[j].time <= c.time + 2; j++) loudest = Math.max(loudest, onsets[j].strength);
     const relative = c.onset.strength / (loudest || 1);
     c.score = relative * (grid ? metricalWeight(c.tick) : 1);
+    c.main = mod(c.tick, BEAT) === 0 && relative >= CHART.strongBeat;
   }
   return snapped.filter((c) => c.time >= CHART.leadIn && c.time < duration - 0.05);
 }
@@ -123,8 +132,7 @@ function metricalWeight(tick: number): number {
   const within = mod(tick, BEAT);
   if (within === 0) return mod(tick, 4 * BEAT) === 0 ? 1 : 0.8;
   // The half-Beat, or its swung counterpart.
-  if (within === 8) return 0.9;
-  return within === 6 ? 0.5 : 0.3;
+  return within === 6 || within === 8 ? 0.5 : 0.3;
 }
 
 /** Keeps the strongest candidates of each phrase, within the density limits of the Difficulty. */
@@ -160,7 +168,9 @@ function thin(analysis: Analysis, grid: Grid | null, candidates: Candidate[], le
     const inPhrase = candidates
       .filter((c) => c.time >= edges[i] && c.time < edges[i + 1] && factors[i] > 0)
       .filter((c) => !breathe || c.time < edges[i + 1] - grid.beat - 0.01 || c.score > 0.75)
-      .sort((a, b) => b.score - a.score || a.time - b.time);
+      // The next phrase is chosen later, but its first main Beat must not be crowded out.
+      .filter((c) => c.main || !candidates.some((m) => m.main && m.time >= edges[i + 1] && m.time - c.time < level.gapAny))
+      .sort((a, b) => Number(b.main) - Number(a.main) || b.score - a.score || a.time - b.time);
     for (const c of inPhrase) {
       if (allowance < 1) break;
       if (!fits(chosen, c.time, level.gapAny, maxInWindow)) continue;

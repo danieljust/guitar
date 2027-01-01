@@ -64,6 +64,10 @@ export const CHART = {
   snapTolerance: 0.05,
   /** How much better triplets must explain the off-beat Onsets before they replace halves and quarters. */
   tripletBias: 1.3,
+  /** And how much of the off-beat strength must sit near a third. */
+  tripletShare: 0.6,
+  /** A Beat this strong, relative to its surroundings, outranks every off-beat. */
+  strongBeat: 0.25,
   /** Timing error at which an Onset no longer counts as fitting either subdivision. */
   subdivisionError: 0.035,
   leadIn: 2,

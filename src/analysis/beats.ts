@@ -54,7 +54,7 @@ export function trackBeats(envelope: Float32Array, hopSeconds: number, onsets: O
   const frames = dynamicBeats(smooth, period);
   let beats = frames.map((f) => f * hopSeconds);
   beats = smoothGrid(beats);
-  beats = choosePhase(beats, onsets, tempo);
+  beats = choosePhase(beats, onsets);
 
   // The tracker keeps ticking through silence at either end.
   const margin = 30 / tempo;
@@ -119,10 +119,10 @@ function smoothGrid(beats: number[]): number[] {
 
 /**
  * The tracker can settle on the off-beat when a syncopated kick outweighs the Beat. Snares and claps
- * (attacks without bass) settle it: they fall on every other Beat, or, if the grid runs at half speed,
- * on each of its Beats once it is moved a quarter.
+ * (attacks without bass) settle it, as they fall on every other Beat. Only half a Beat is ever tried:
+ * moving a correct grid is far worse than leaving a wrong one to the "Shift beats" button.
  */
-function choosePhase(beats: number[], onsets: Onset[], tempo: number): number[] {
+function choosePhase(beats: number[], onsets: Onset[]): number[] {
   if (beats.length < 8) return beats;
   const moved = (f: number) => beats.slice(0, -1).map((t, i) => t + (beats[i + 1] - t) * f);
   // Faint ticks such as ride cymbals sit everywhere and say nothing about the Beat.
@@ -130,7 +130,6 @@ function choosePhase(beats: number[], onsets: Onset[], tempo: number): number[] 
   const measure = (f: number) => {
     const grid = moved(f);
     const hits = [0, 0];
-    let count = 0;
     let low = 0;
     let total = 0;
     let lo = 0;
@@ -148,9 +147,8 @@ function choosePhase(beats: number[], onsets: Onset[], tempo: number): number[] 
       hits[i % 2] += noise / grid.length;
       low += bass / grid.length;
       total += loudest / grid.length;
-      if (noise) count++;
     });
-    return { alternation: 2 * Math.abs(hits[0] - hits[1]), mean: hits[0] + hits[1], share: count / grid.length, low, total };
+    return { alternation: 2 * Math.abs(hits[0] - hits[1]), low, total };
   };
 
   const now = measure(0);
@@ -158,11 +156,5 @@ function choosePhase(beats: number[], onsets: Onset[], tempo: number): number[] 
   const clearer = Math.max(ANALYSIS.backbeatRatio * now.alternation, (floor * ANALYSIS.backbeatContrast) / ANALYSIS.backbeatFloor);
   // Nor may it move to where there is clearly less going on.
   if (other.alternation > clearer && other.low >= 0.4 * now.low && other.total >= 0.75 * now.total) return moved(0.5);
-  // At half speed, something strong halfway between the Beats means they are already on the pulse.
-  if (tempo <= 90 && other.total < 0.5 * now.total)
-    for (const f of [0.25, 0.75]) {
-      const there = measure(f);
-      if (there.share > 0.8 && measure((f + 0.5) % 1).share < 0.2 && now.share < 0.6 && there.mean > floor) return moved(f);
-    }
   return beats;
 }
