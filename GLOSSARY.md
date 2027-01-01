@@ -1,0 +1,45 @@
+# Guitar
+
+A single-player browser rhythm game. The player picks a Track, the game derives a Chart from it, and the player hits Notes in time with the music.
+
+## Language
+
+### Playing
+
+**String**:
+One of the five vertical lines that Notes travel along.
+_Avoid_: Lane, column, track
+
+**Note**:
+Anything the player must hit, tied to one String and one moment in the Track. Every Note is either a Tap or a Hold.
+_Avoid_: Beat, bit, gem
+
+**Tap**:
+A short Note, hit with a single press.
+_Avoid_: Short note
+
+**Hold**:
+A long Note, pressed at its start and kept down until its end.
+_Avoid_: Long note, sustain
+
+**Strike line**:
+The place at the bottom of the Strings where a Note must be hit.
+_Avoid_: Target zone, special place
+
+### Music
+
+**Track**:
+The piece of music the player picked to play along to.
+_Avoid_: Song file, MP3
+
+**Beat**:
+The steady pulse of a Track. Never something the player hits.
+_Avoid_: Using "beat" to mean Note
+
+**Onset**:
+The moment a sound starts in a Track, such as a drum hit or a plucked note. An Onset may become a Note, but most do not.
+_Avoid_: Beat, hit
+
+**Chart**:
+The complete set of Notes generated for one Track.
+_Avoid_: Beatmap, level
