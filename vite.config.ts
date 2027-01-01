@@ -2,5 +2,6 @@ import { defineConfig } from 'vite';
 
 export default defineConfig({
   base: './',
-  worker: { format: 'es' },
+  // A classic worker, inlined by the import in main.ts, also starts in a sandboxed frame.
+  worker: { format: 'iife' },
 });

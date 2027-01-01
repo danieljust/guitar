@@ -7,6 +7,9 @@ const CLICK_SOUND: Record<ClickKind, { hz: number; gain: number }> = {
   beat: { hz: 850, gain: 0.6 },
 };
 
+/** Closer to the end than this counts as at the end. */
+const END = 0.05;
+
 interface Layer {
   buffer: AudioBuffer | null;
   gain: GainNode;
@@ -88,7 +91,7 @@ export class Player {
     this.layers.music.buffer = this.track;
     this.renderLayer('note');
     this.renderLayer('beat');
-    if (this.paused >= this.duration - 0.05) this.paused = 0;
+    if (this.paused >= this.duration - END) this.paused = 0;
     this.anchor = { at: context.currentTime + 0.08, offset: this.paused };
     this.playing = true;
     for (const name of ['music', 'note', 'beat'] as const) this.start(name);
@@ -106,7 +109,8 @@ export class Player {
     const resume = this.playing;
     this.pause();
     this.paused = Math.max(0, Math.min(this.duration, time));
-    if (resume) void this.play();
+    // Seeking to the end stops there; playing again from it would start over.
+    if (resume && this.paused < this.duration - END) void this.play();
   }
 
   /** Track time on the audio clock. */

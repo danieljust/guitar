@@ -7,6 +7,9 @@ export interface BeatGrid {
   confidence: number;
 }
 
+/** An attack this bright, and not mostly bass, is a snare, clap or cymbal rather than a kick or a tone. */
+const BASS_FREE = 0.4;
+const NOISY = 0.7;
 const NONE: BeatGrid = { beats: [], tempo: 0, confidence: 0 };
 
 export function trackBeats(envelope: Float32Array, hopSeconds: number, onsets: Onset[]): BeatGrid {
@@ -51,7 +54,7 @@ export function trackBeats(envelope: Float32Array, hopSeconds: number, onsets: O
   const frames = dynamicBeats(smooth, period);
   let beats = frames.map((f) => f * hopSeconds);
   beats = smoothGrid(beats);
-  beats = alignToOnsets(beats, onsets);
+  beats = choosePhase(beats, onsets, tempo);
 
   // The tracker keeps ticking through silence at either end.
   const margin = 30 / tempo;
@@ -114,17 +117,52 @@ function smoothGrid(beats: number[]): number[] {
   });
 }
 
-/** Removes any remaining constant offset between the grid and the Onsets that sit on it. */
-function alignToOnsets(beats: number[], onsets: Onset[]): number[] {
-  const offsets: number[] = [];
-  let j = 0;
-  for (const beat of beats) {
-    while (j + 1 < onsets.length && Math.abs(onsets[j + 1].time - beat) <= Math.abs(onsets[j].time - beat)) j++;
-    const offset = onsets[j].time - beat;
-    if (Math.abs(offset) < 0.05) offsets.push(offset);
-  }
-  if (!offsets.length) return beats;
-  offsets.sort((a, b) => a - b);
-  const shift = offsets[offsets.length >> 1];
-  return beats.map((t) => t + shift);
+/**
+ * The tracker can settle on the off-beat when a syncopated kick outweighs the Beat. Snares and claps
+ * (attacks without bass) settle it: they fall on every other Beat, or, if the grid runs at half speed,
+ * on each of its Beats once it is moved a quarter.
+ */
+function choosePhase(beats: number[], onsets: Onset[], tempo: number): number[] {
+  if (beats.length < 8) return beats;
+  const moved = (f: number) => beats.slice(0, -1).map((t, i) => t + (beats[i + 1] - t) * f);
+  // Faint ticks such as ride cymbals sit everywhere and say nothing about the Beat.
+  const floor = ANALYSIS.backbeatFloor * Math.max(...onsets.map((o) => o.strength));
+  const measure = (f: number) => {
+    const grid = moved(f);
+    const hits = [0, 0];
+    let count = 0;
+    let low = 0;
+    let total = 0;
+    let lo = 0;
+    grid.forEach((time, i) => {
+      while (lo < onsets.length && onsets[lo].time < time - 0.05) lo++;
+      let noise = 0;
+      let bass = 0;
+      let loudest = 0;
+      for (let j = lo; j < onsets.length && onsets[j].time <= time + 0.05; j++) {
+        const o = onsets[j];
+        if (o.low < BASS_FREE && o.brightness > NOISY && o.strength >= floor) noise = Math.max(noise, o.strength);
+        bass = Math.max(bass, o.strength * o.low);
+        loudest = Math.max(loudest, o.strength);
+      }
+      hits[i % 2] += noise / grid.length;
+      low += bass / grid.length;
+      total += loudest / grid.length;
+      if (noise) count++;
+    });
+    return { alternation: 2 * Math.abs(hits[0] - hits[1]), mean: hits[0] + hits[1], share: count / grid.length, low, total };
+  };
+
+  const now = measure(0);
+  const other = measure(0.5);
+  const clearer = Math.max(ANALYSIS.backbeatRatio * now.alternation, (floor * ANALYSIS.backbeatContrast) / ANALYSIS.backbeatFloor);
+  // Nor may it move to where there is clearly less going on.
+  if (other.alternation > clearer && other.low >= 0.4 * now.low && other.total >= 0.75 * now.total) return moved(0.5);
+  // At half speed, something strong halfway between the Beats means they are already on the pulse.
+  if (tempo <= 90 && other.total < 0.5 * now.total)
+    for (const f of [0.25, 0.75]) {
+      const there = measure(f);
+      if (there.share > 0.8 && measure((f + 0.5) % 1).share < 0.2 && now.share < 0.6 && there.mean > floor) return moved(f);
+    }
+  return beats;
 }

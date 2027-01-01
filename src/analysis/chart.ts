@@ -7,8 +7,8 @@ interface Candidate {
   time: number;
   onset: Onset;
   score: number;
-  /** Grid steps since the first Beat of the first bar; NaN without a trusted grid. */
-  step: number;
+  /** Ticks (twelfths of a Beat) since the first Beat of the first bar; NaN without a trusted grid. */
+  tick: number;
 }
 
 interface Selected extends Candidate {
@@ -18,15 +18,19 @@ interface Selected extends Candidate {
 
 interface Grid {
   times: number[];
-  division: number;
+  ticks: number[];
   beat: number;
 }
+
+/** A Beat in ticks, divisible into halves, quarters and thirds. */
+const BEAT = 12;
 
 export function makeChart(analysis: Analysis, difficulty: Difficulty): Note[] {
   const level = LEVELS[difficulty];
   const grid = makeGrid(analysis, level.division);
   const candidates = scoreCandidates(analysis, grid);
-  const selected = addChords(addHolds(thin(analysis, grid, candidates, level), grid, level), grid, level);
+  const thinned = thin(analysis, grid, candidates, level);
+  const selected = addChords(addHolds(thinned, grid, level, analysis.duration), grid, level);
   return assignStrings(selected, grid, level);
 }
 
@@ -38,10 +42,47 @@ function makeGrid(analysis: Analysis, division: number): Grid | null {
   const all = [...beats];
   while (all[0] > 0) all.unshift(all[0] - beat);
   while (all[all.length - 1] < duration) all.push(all[all.length - 1] + beat);
+  const triplet = tripletBeats(analysis, all);
   const times: number[] = [];
-  for (let i = 0; i + 1 < all.length; i++)
-    for (let d = 0; d < division; d++) times.push(all[i] + ((all[i + 1] - all[i]) * d) / division);
-  return { times, division, beat };
+  const ticks: number[] = [];
+  for (let i = 0; i + 1 < all.length; i++) {
+    const parts = division === 1 ? 1 : triplet[i] ? 3 : division;
+    for (let d = 0; d < parts; d++) {
+      times.push(all[i] + ((all[i + 1] - all[i]) * d) / parts);
+      ticks.push(i * BEAT + (d * BEAT) / parts);
+    }
+  }
+  return { times, ticks, beat };
+}
+
+/** For each Beat, whether its phrase is swung or in triplets: whichever explains the off-beat Onsets better. */
+function tripletBeats({ onsets }: Analysis, beats: number[]): boolean[] {
+  const phrases: { straight: number; triplet: number; count: number }[] = [];
+  let i = 0;
+  for (const { time, strength } of onsets) {
+    while (i + 2 < beats.length && beats[i + 1] <= time) i++;
+    const length = beats[i + 1] - beats[i];
+    const at = (time - beats[i]) / length;
+    if (Math.min(at, 1 - at) * length < CHART.snapTolerance) continue;
+    const fit = (positions: number[]) =>
+      strength * Math.max(0, 1 - (Math.min(...positions.map((p) => Math.abs(at - p))) * length) / CHART.subdivisionError);
+    const phrase = (phrases[Math.floor(i / CHART.phraseBeats)] ??= { straight: 0, triplet: 0, count: 0 });
+    phrase.straight += fit([0.25, 0.5, 0.75]);
+    phrase.triplet += fit([1 / 3, 2 / 3]);
+    phrase.count++;
+  }
+  const total = { straight: 0, triplet: 0 };
+  for (const p of Object.values(phrases)) {
+    total.straight += p.straight;
+    total.triplet += p.triplet;
+  }
+  const decide = (p: typeof total) => p.triplet > CHART.tripletBias * p.straight;
+  const overall = decide(total);
+  return beats.map((_, beat) => {
+    const phrase = phrases[Math.floor(beat / CHART.phraseBeats)];
+    // A few off-beats are not enough to overrule the rest of the Track.
+    return phrase && phrase.count >= 4 ? decide(phrase) : overall;
+  });
 }
 
 function scoreCandidates(analysis: Analysis, grid: Grid | null): Candidate[] {
@@ -54,17 +95,17 @@ function scoreCandidates(analysis: Analysis, grid: Grid | null): Candidate[] {
       while (i + 1 < grid.times.length && Math.abs(grid.times[i + 1] - onset.time) <= Math.abs(grid.times[i] - onset.time)) i++;
       if (Math.abs(grid.times[i] - onset.time) > CHART.snapTolerance) continue;
       const held = byIndex.get(i);
-      if (!held || onset.strength > held.onset.strength) byIndex.set(i, { time: grid.times[i], onset, score: 0, step: i });
+      if (!held || onset.strength > held.onset.strength) byIndex.set(i, { time: grid.times[i], onset, score: 0, tick: grid.ticks[i] });
     }
     snapped = [...byIndex.values()];
     // The bar starts on whichever of four Beats gets the most bass.
     const phases = [0, 0, 0, 0];
     for (const c of snapped)
-      if (c.step % grid.division === 0) phases[(c.step / grid.division) % 4] += c.onset.strength * c.onset.low;
+      if (c.tick % BEAT === 0) phases[(c.tick / BEAT) % 4] += c.onset.strength * c.onset.low;
     const downbeat = phases.indexOf(Math.max(...phases));
-    for (const c of snapped) c.step -= downbeat * grid.division;
+    for (const c of snapped) c.tick -= downbeat * BEAT;
   } else {
-    snapped = onsets.map((onset) => ({ time: onset.time, onset, score: 0, step: NaN }));
+    snapped = onsets.map((onset) => ({ time: onset.time, onset, score: 0, tick: NaN }));
   }
 
   let lo = 0;
@@ -73,22 +114,24 @@ function scoreCandidates(analysis: Analysis, grid: Grid | null): Candidate[] {
     let loudest = 0;
     for (let j = lo; j < onsets.length && onsets[j].time <= c.time + 2; j++) loudest = Math.max(loudest, onsets[j].strength);
     const relative = c.onset.strength / (loudest || 1);
-    c.score = relative * (grid ? metricalWeight(c.step, grid.division) : 1);
+    c.score = relative * (grid ? metricalWeight(c.tick) : 1);
   }
   return snapped.filter((c) => c.time >= CHART.leadIn && c.time < duration - 0.05);
 }
 
-function metricalWeight(step: number, division: number): number {
-  const within = mod(step, division);
-  if (within === 0) return mod(step, 4 * division) === 0 ? 1 : 0.8;
-  return within * 2 === division ? 0.5 : 0.3;
+function metricalWeight(tick: number): number {
+  const within = mod(tick, BEAT);
+  if (within === 0) return mod(tick, 4 * BEAT) === 0 ? 1 : 0.8;
+  // The half-Beat, or its swung counterpart.
+  if (within === 8) return 0.9;
+  return within === 6 ? 0.5 : 0.3;
 }
 
 /** Keeps the strongest candidates of each phrase, within the density limits of the Difficulty. */
 function thin(analysis: Analysis, grid: Grid | null, candidates: Candidate[], level: Level): Selected[] {
   const { duration, energy } = analysis;
   const length = CHART.phraseBeats * (grid ? grid.beat : 0.5);
-  const origin = grid ? (candidates.find((c) => mod(c.step, CHART.phraseBeats * grid.division) === 0)?.time ?? 0) % length : 0;
+  const origin = grid ? (candidates.find((c) => mod(c.tick, CHART.phraseBeats * BEAT) === 0)?.time ?? 0) % length : 0;
   const start = Math.min(CHART.leadIn, duration);
   const edges = [start];
   for (let t = origin; t < duration; t += length) if (t > start) edges.push(t);
@@ -100,7 +143,8 @@ function thin(analysis: Analysis, grid: Grid | null, candidates: Candidate[], le
     const from = Math.floor(edges[i] / ENERGY_STEP);
     const part = energy.slice(from, Math.max(from + 1, Math.ceil(end / ENERGY_STEP)));
     const rms = Math.sqrt(part.reduce((a, v) => a + v * v, 0) / (part.length || 1));
-    return rms < 0.05 * median ? 0 : Math.min(1.3, Math.max(0.5, rms / median));
+    // A quiet passage still gets its share: silence has no Onsets, so it stays empty anyway.
+    return Math.min(1.3, Math.max(0.5, rms / median));
   });
   const spans = factors.map((_, i) => edges[i + 1] - edges[i]);
   const meanFactor = factors.reduce((a, f, i) => a + f * spans[i], 0) / (duration - start || 1);
@@ -146,7 +190,7 @@ function addChords(selected: Selected[], grid: Grid | null, level: Level): Selec
   if (!grid || !level.chordShare) return selected;
   let remaining = Math.floor(selected.length * level.chordShare);
   const downbeats = selected
-    .filter((c) => mod(c.step, 4 * grid.division) === 0 && c.score > 0.6)
+    .filter((c) => mod(c.tick, 4 * BEAT) === 0 && c.score > 0.6)
     .filter((c) => !selected.some((o) => o.duration && c.time >= o.time && c.time < o.time + o.duration + level.gapAny))
     .sort((a, b) => b.score - a.score || a.time - b.time);
   for (const c of downbeats) {
@@ -160,7 +204,7 @@ function addChords(selected: Selected[], grid: Grid | null, level: Level): Selec
 }
 
 /** Turns the longest-ringing Notes into Holds. When in doubt a Note stays a Tap. */
-function addHolds(selected: Selected[], grid: Grid | null, level: Level): Selected[] {
+function addHolds(selected: Selected[], grid: Grid | null, level: Level, duration: number): Selected[] {
   const beat = grid ? grid.beat : 0.5;
   const minimum = Math.max(CHART.minHoldSeconds, level.holdMinBeats * beat);
   const release = Math.max(level.gapAny, beat / 2);
@@ -171,7 +215,7 @@ function addHolds(selected: Selected[], grid: Grid | null, level: Level): Select
   let remaining = Math.max(1, Math.floor(selected.length * level.holdShare));
   for (const { c, i } of ringing) {
     if (!remaining) break;
-    let end = c.time + Math.min(c.onset.sustain, CHART.maxHoldSeconds);
+    let end = Math.min(duration, c.time + Math.min(c.onset.sustain, CHART.maxHoldSeconds));
     for (let j = i + 1; j < selected.length && selected[j].time < end + release; j++) {
       const other = selected[j];
       // Easy never asks for a Tap during a Hold; no Difficulty asks for a second Hold.
@@ -186,11 +230,12 @@ function addHolds(selected: Selected[], grid: Grid | null, level: Level): Select
   return selected;
 }
 
+/** The last Beat, half-Beat or third at or before `time`. */
 function floorToGrid(grid: Grid, time: number): number {
-  const half = grid.division >= 2 ? grid.division / 2 : 1;
   let best = -Infinity;
-  for (let i = 0; i < grid.times.length && grid.times[i] <= time + 0.03; i += half) best = grid.times[i];
-  return best;
+  // Holds may end a hair after the grid point their sound stops on.
+  for (let i = 0; i < grid.times.length && grid.times[i] <= time + 0.03; i++) if (grid.ticks[i] % (BEAT / 4) !== 0 || grid.ticks[i] % (BEAT / 2) === 0) best = grid.times[i];
+  return Math.min(best, time);
 }
 
 const LEFT = 0;
@@ -207,7 +252,7 @@ function assignStrings(selected: Selected[], grid: Grid | null, level: Level): N
   ];
   let hold: { until: number; thumb: number; string: number } | null = null;
   let previous = { time: -Infinity, string: 2, thumb: RIGHT, brightness: 0.5, repeats: 0 };
-  const barSteps = grid ? 4 * grid.division : 0;
+  const barTicks = 4 * BEAT;
   const bars = new Map<string, number[]>();
   let reuse: number[] | undefined;
   let bar = NaN;
@@ -218,11 +263,11 @@ function assignStrings(selected: Selected[], grid: Grid | null, level: Level): N
 
   selected.forEach((c, index) => {
     // A bar with the same rhythm and contour as an earlier one gets the same Strings.
-    if (grid && Math.floor(c.step / barSteps) !== bar) {
+    if (grid && Math.floor(c.tick / barTicks) !== bar) {
       if (barKey) bars.set(barKey, barNotes);
-      bar = Math.floor(c.step / barSteps);
-      const members = selected.slice(index).filter((o) => Math.floor(o.step / barSteps) === bar);
-      barKey = members.map((o, i) => `${mod(o.step, barSteps)}:${i ? Math.sign(Math.round((o.onset.brightness - members[i - 1].onset.brightness) * 12)) : 0}`).join();
+      bar = Math.floor(c.tick / barTicks);
+      const members = selected.slice(index).filter((o) => Math.floor(o.tick / barTicks) === bar);
+      barKey = members.map((o, i) => `${mod(o.tick, barTicks)}:${i ? Math.sign(Math.round((o.onset.brightness - members[i - 1].onset.brightness) * 12)) : 0}`).join();
       reuse = bars.get(barKey);
       barNotes = [];
     }

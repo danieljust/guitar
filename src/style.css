@@ -43,6 +43,7 @@ button, .button {
   cursor: pointer;
 }
 button:disabled { opacity: 0.4; cursor: default; }
+[aria-pressed='true'] { background: var(--turquoise); color: var(--ground); font-weight: 700; }
 .primary { background: var(--cream); color: var(--ground); font-weight: 700; min-width: 84px; }
 .file { position: relative; }
 .file input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }

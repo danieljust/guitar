@@ -1,9 +1,11 @@
 import './style.css';
-import { CHART, makeChart, scaleTempo, type Analysis, type Difficulty, type Note } from './analysis';
+import { CHART, makeChart, scaleTempo, shiftBeats, type Analysis, type Difficulty, type Note } from './analysis';
 import { DEMO_RATE, demoTrack } from './demo';
 import { createHighway } from './highway';
 import { Player, type ClickKind } from './player';
 import type { WorkerReply, WorkerRequest } from './worker';
+// Inlined as a blob, so that it also starts where the page has an opaque origin.
+import AnalysisWorker from './worker?worker&inline';
 
 const MAX_SECONDS = 8 * 60;
 const ANALYSIS_RATE = 22050;
@@ -12,6 +14,7 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 const playButton = $<HTMLButtonElement>('play');
 const halfButton = $<HTMLButtonElement>('half');
 const doubleButton = $<HTMLButtonElement>('double');
+const shiftButton = $<HTMLButtonElement>('shift');
 const seekBar = $<HTMLInputElement>('seek');
 const fileInput = $<HTMLInputElement>('file');
 const progressBar = $<HTMLProgressElement>('progress');
@@ -23,6 +26,7 @@ let original: Analysis | null = null;
 let analysis: Analysis | null = null;
 let notes: Note[] = [];
 let tempoFactor = 1;
+let shifted = false;
 let seeking = false;
 let loadId = 0;
 let worker: Worker | null = null;
@@ -53,12 +57,16 @@ function refresh() {
   $('holds').textContent = String(notes.filter((n) => n.duration).length);
   halfButton.disabled = !hasBeats || tempoFactor <= 0.5;
   doubleButton.disabled = !hasBeats || tempoFactor >= 2;
+  // Without a trusted Beat the Notes sit on raw Onsets, so there is no grid to move.
+  shiftButton.disabled = !hasBeats || !trusted;
+  shiftButton.setAttribute('aria-pressed', String(shifted));
 }
 
-function correctTempo(step: 0.5 | 2) {
+/** Applies the player's tempo and Beat corrections to the analysis as it came out. */
+function correct() {
   if (!original) return;
-  tempoFactor *= step;
   analysis = tempoFactor === 1 ? original : scaleTempo(original, tempoFactor as 0.5 | 2);
+  if (shifted) analysis = shiftBeats(analysis);
   refresh();
 }
 
@@ -73,10 +81,19 @@ async function toMono(track: AudioBuffer): Promise<Float32Array> {
 
 function analyseInWorker(samples: Float32Array): Promise<Analysis> {
   worker?.terminate();
-  const current = (worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }));
+  const blocked = () => new Problem('The analysis could not start: this browser or page blocked its background worker.');
   return new Promise((resolve, reject) => {
-    current.onerror = () => reject(new Problem('The analysis failed. This file may be too large for this device.'));
+    let current: Worker;
+    try {
+      current = worker = new AnalysisWorker();
+    } catch {
+      return reject(blocked());
+    }
+    let started = false;
+    current.onerror = () =>
+      reject(started ? new Problem('The analysis failed. This file may be too large for this device.') : blocked());
     current.onmessage = ({ data }: MessageEvent<WorkerReply>) => {
+      started = true;
       if ('progress' in data) progressBar.value = 0.15 + 0.85 * data.progress;
       else {
         current.terminate();
@@ -97,7 +114,10 @@ async function load(name: string, decode: () => Promise<AudioBuffer>) {
   progressBar.value = 0.02;
   playButton.disabled = true;
   try {
-    const track = await decode();
+    const track = await decode().catch((error) => {
+      if (error instanceof Problem) throw error;
+      throw new Problem('That file could not be decoded. Try an MP3, M4A, WAV or OGG file.');
+    });
     if (id !== loadId) return;
     if (track.duration > MAX_SECONDS) throw tooLong();
     progressBar.value = 0.08;
@@ -107,12 +127,17 @@ async function load(name: string, decode: () => Promise<AudioBuffer>) {
     const started = performance.now();
     const result = await analyseInWorker(samples);
     if (id !== loadId) return;
-    if (!result.onsets.length)
-      throw new Problem(result.loudness < -50 ? 'That file is silent, so there is nothing to play.' : 'No Notes could be found in that file.');
+    if (!result.onsets.length && result.loudness < -50) throw new Problem('That file is silent, so there is nothing to play.');
+    // Hard keeps the most, so an empty Hard Chart means there is nothing at any Difficulty.
+    if (!makeChart(result, 'hard').length)
+      throw new Problem(
+        result.duration < 5 ? 'That clip is too short for any Notes: they start after the first 2 seconds.' : 'No Notes could be found in that file.',
+      );
     console.info(`Analysed ${result.duration.toFixed(0)} s of audio in ${((performance.now() - started) / 1000).toFixed(2)} s`);
     player.load(track);
     original = analysis = result;
     tempoFactor = 1;
+    shifted = false;
     seekBar.max = String(track.duration);
     $('track').textContent = name;
     say('');
@@ -120,7 +145,7 @@ async function load(name: string, decode: () => Promise<AudioBuffer>) {
   } catch (error) {
     if (id !== loadId) return;
     console.warn(error);
-    say(error instanceof Problem ? error.message : 'That file could not be decoded. Try an MP3, M4A, WAV or OGG file.', true);
+    say(error instanceof Problem ? error.message : 'Something went wrong while preparing that Track.', true);
   }
   progressBar.hidden = true;
   playButton.disabled = !analysis;
@@ -183,8 +208,16 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) player.pause();
 });
 $('difficulty').addEventListener('change', refresh);
-halfButton.addEventListener('click', () => correctTempo(0.5));
-doubleButton.addEventListener('click', () => correctTempo(2));
+const scaleBy = (step: 0.5 | 2) => {
+  tempoFactor *= step;
+  correct();
+};
+halfButton.addEventListener('click', () => scaleBy(0.5));
+doubleButton.addEventListener('click', () => scaleBy(2));
+shiftButton.addEventListener('click', () => {
+  shifted = !shifted;
+  correct();
+});
 for (const kind of ['note', 'beat'] satisfies ClickKind[]) {
   const box = $<HTMLInputElement>(`${kind}-clicks`);
   box.addEventListener('change', () => player.setClicksEnabled(kind, box.checked));

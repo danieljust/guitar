@@ -21,7 +21,7 @@ The build uses relative paths, so `dist/` works from any folder on a web server 
 
 ## Code
 
-- `src/analysis/`: pure functions, no DOM. `analyse(samples, sampleRate)`, `makeChart(analysis, difficulty)`, `scaleTempo`. All tunable values are in `config.ts`.
+- `src/analysis/`: pure functions, no DOM. `analyse(samples, sampleRate)`, `makeChart(analysis, difficulty)`, `scaleTempo`, `shiftBeats`. All tunable values are in `config.ts`.
 - `src/worker.ts`: runs the analysis off the page's thread.
 - `src/player.ts`: playback and clicks on the audio clock.
 - `src/highway.ts`: the canvas with the five Strings.
@@ -30,4 +30,4 @@ The build uses relative paths, so `dist/` works from any folder on a web server 
 ## Known limits
 
 - The tempo search favours music in two or four; half or double tempo can be corrected on the page.
-- Charts follow one steady pulse. Where none is found, Notes sit on the raw Onsets.
+- Charts follow one steady pulse. Where none is found, Notes sit on the raw Onsets. The pulse can be picked up half a Beat off; "Shift beats" corrects that.

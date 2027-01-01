@@ -159,3 +159,42 @@ export function irregular(seconds = 30) {
     else mix.tone(t, 200 + random() * 600, 0.1);
   return mix;
 }
+
+/** Kick and snare on the Beat, with a pitched pluck on every swung off-beat. */
+export function swung(bpm: number, seconds = 45) {
+  const mix = new Mix(seconds);
+  const beat = 60 / bpm;
+  const offbeats: number[] = [];
+  for (let i = 0; 0.5 + i * beat < seconds - 1; i++) {
+    const t = 0.5 + i * beat;
+    if (i % 2) mix.snare(t, 0.4);
+    else mix.kick(t, 0.7);
+    mix.hat(t, 0.15);
+    offbeats.push(t + (beat * 2) / 3);
+    mix.tone(t + (beat * 2) / 3, 300 + (i % 5) * 40, 0.15, 0.4);
+  }
+  return { mix, offbeats };
+}
+
+/** Kicks on 1, the "and" of 1, and the end of 3, which outweigh the Beat; only the snares give it away. */
+export function offbeatKicks(bpm: number, seconds = 40) {
+  const mix = new Mix(seconds);
+  const beat = 60 / bpm;
+  const beats: number[] = [];
+  for (let i = 0; 0.7 + i * beat < seconds - 1; i++) {
+    const t = 0.7 + i * beat;
+    beats.push(t);
+    if (i % 4 === 0) {
+      mix.kick(t);
+      mix.kick(t + beat / 2);
+    }
+    if (i % 2) mix.snare(t);
+    if (i % 4 === 2) {
+      mix.kick(t + beat / 2);
+      mix.kick(t + beat * 0.75);
+    }
+    mix.hat(t, 0.06);
+    mix.hat(t + beat / 2, 0.06);
+  }
+  return { mix, beats };
+}

@@ -27,6 +27,11 @@ export const ANALYSIS = {
   beatTightness: 100,
   /** Beats each side used to smooth the tracked grid. */
   beatSmoothing: 6,
+  /** How much clearer the backbeat must be elsewhere before the grid moves there. */
+  backbeatRatio: 1.5,
+  /** Both relative to the strongest Onset: the weakest attack that counts, and the least contrast. */
+  backbeatFloor: 0.15,
+  backbeatContrast: 0.22,
   sustainMaxSeconds: 6,
   sustainLevel: 0.5,
   sustainPeakRatio: 6,
@@ -35,7 +40,7 @@ export const ANALYSIS = {
 export const ENERGY_STEP = 0.5;
 
 export interface Level {
-  /** Subdivisions of a Beat that Notes may snap to. */
+  /** Subdivisions of a Beat that Notes may snap to; swung and triplet phrases use thirds instead of 2 or 4. */
   division: number;
   notesPerSecond: number;
   peakPerSecond: number;
@@ -57,6 +62,10 @@ export const CHART = {
   /** Below this the Beat grid is not trusted and Notes stay on raw Onsets. */
   minBeatConfidence: 0.15,
   snapTolerance: 0.05,
+  /** How much better triplets must explain the off-beat Onsets before they replace halves and quarters. */
+  tripletBias: 1.3,
+  /** Timing error at which an Onset no longer counts as fitting either subdivision. */
+  subdivisionError: 0.035,
   leadIn: 2,
   phraseBeats: 16,
   peakWindow: 2,

@@ -18,3 +18,11 @@ export function scaleTempo(analysis: Analysis, factor: 0.5 | 2): Analysis {
   }
   return { ...analysis, beats: scaled, tempo: analysis.tempo * factor };
 }
+
+/** Moves the Beat grid half a Beat later, for when it was tracked on the off-beat. */
+export function shiftBeats(analysis: Analysis): Analysis {
+  const { beats, duration } = analysis;
+  if (beats.length < 2) return analysis;
+  const shifted = beats.map((t, i) => t + ((beats[i + 1] ?? 2 * t - beats[i - 1]) - t) / 2);
+  return { ...analysis, beats: shifted.filter((t) => t < duration) };
+}
