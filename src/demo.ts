@@ -21,6 +21,15 @@ const CHORUS = [
 ];
 const BRIDGE = [[[0, 74, 3.5]], [[0, 77, 3.5]], [[0, 81, 1.75], [2, 79, 1.75]], [[0, 76, 3.5]]];
 
+/** Intro (4), verse (8), chorus (8), bridge (4), chorus (4). */
+const partOf = (bar: number) => (bar < 4 ? 'intro' : bar < 12 ? 'verse' : bar < 20 ? 'chorus' : bar < 24 ? 'bridge' : 'chorus');
+const phraseOf = (part: string) => (part === 'verse' ? VERSE : part === 'chorus' ? CHORUS : part === 'bridge' ? BRIDGE : null);
+
+/** When each melody note of the Track starts, for measuring Charts against. */
+export function demoMelody(): number[] {
+  return Array.from({ length: BARS }, (_, bar) => (phraseOf(partOf(bar))?.[bar % 4] ?? []).map(([beat]) => (bar * 4 + beat) * BEAT)).flat();
+}
+
 export function demoTrack(): Float32Array<ArrayBuffer> {
   const out = new Float32Array(Math.ceil((BARS * 4 * BEAT + 1.5) * DEMO_RATE));
   let seed = 1;
@@ -58,8 +67,7 @@ export function demoTrack(): Float32Array<ArrayBuffer> {
   for (let bar = 0; bar < BARS; bar++) {
     const start = bar * 4 * BEAT;
     const at = (beat: number) => start + beat * BEAT;
-    // Intro (4), verse (8), chorus (8), bridge (4), chorus (4).
-    const part = bar < 4 ? 'intro' : bar < 12 ? 'verse' : bar < 20 ? 'chorus' : bar < 24 ? 'bridge' : 'chorus';
+    const part = partOf(bar);
     const root = ROOTS[bar % 4];
     const level = part === 'intro' ? 0.6 : part === 'verse' ? 0.8 : part === 'bridge' ? 0.5 : 1;
 
@@ -77,7 +85,7 @@ export function demoTrack(): Float32Array<ArrayBuffer> {
     if (part === 'bridge') voice(at(0), root + 12, 3.6 * BEAT, 0.12, 0.3);
     else for (const [beat, octave] of [[0, 0], [1.5, 0], [2.5, 12]]) voice(at(beat), root + octave, 0.4 * BEAT, 0.22, 4);
 
-    const phrase = part === 'verse' ? VERSE : part === 'chorus' ? CHORUS : part === 'bridge' ? BRIDGE : null;
+    const phrase = phraseOf(part);
     for (const [beat, midi, length] of phrase?.[bar % 4] ?? [])
       if (part === 'bridge') voice(at(beat), midi, length * BEAT, 0.22, 0.25, 0.006);
       else voice(at(beat), midi, length * BEAT * 0.85, 0.2, 3);

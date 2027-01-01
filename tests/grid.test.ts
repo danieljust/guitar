@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { analyse, makeChart, shiftBeats, type Difficulty } from '../src/analysis';
+import { analyse, makeChart, shiftBeats, type Difficulty, type Onset } from '../src/analysis';
+import { trackBeats } from '../src/analysis/beats';
 import { band, drums, match, Mix, offbeatKicks, swung } from './synth';
 
 const SWING: [number, [Difficulty, number][]][] = [
@@ -64,38 +65,64 @@ it('charts a quiet plucked intro, and leaves real silence empty', () => {
   expect(chart.filter((n) => n.time > 20.5 && n.time < 25.9)).toEqual([]);
 });
 
-/** A kick or snare on every Beat, with whatever `extra` adds between them. */
-function backbeat(bpm: number, extra: (mix: Mix, time: number, beat: number) => void) {
+/** A kick or snare on every Beat, with whatever `extra` adds `at` that far through each. */
+function backbeat(bpm: number, at: number, extra: (mix: Mix, time: number) => void) {
   const mix = new Mix(30);
   const beat = 60 / bpm;
   const beats: number[] = [];
+  const between: number[] = [];
   for (let i = 0; 0.5 + i * beat < 29; i++) {
     const t = 0.5 + i * beat;
     if (i % 2) mix.snare(t, 0.6);
     else mix.kick(t, 0.8);
-    extra(mix, t, beat);
-    if (t > 2.1) beats.push(t);
+    extra(mix, t + beat * at);
+    if (t > 2.1) {
+      beats.push(t);
+      if (t + beat * at < 29) between.push(t + beat * at);
+    }
   }
-  return { mix, beats };
+  return { mix, beats, between };
 }
 
 describe.each([76, 85, 90])('a plain backbeat at %i BPM', (bpm) => {
   it.each([
-    ['a hat', (mix: Mix, t: number) => mix.hat(t, 0.5)],
-    ['a pluck', (mix: Mix, t: number) => mix.tone(t, 440, 0.08, 0.5, 0, 8)],
-  ])('stays on the pulse with %s three quarters through each Beat', (_, sound) => {
-    const { mix, beats } = backbeat(bpm, (m, t, beat) => sound(m, t + beat * 0.75));
-    const analysis = analyse(mix.data, mix.rate);
-    expect(match(analysis.beats, beats, 0.035).precision).toBeGreaterThan(0.9);
-    expect(match(makeChart(analysis, 'normal').map((n) => n.time), beats, 0.05).recall).toBeGreaterThan(0.9);
+    ['a hat', (mix: Mix, t: number) => mix.hat(t, 0.5), 'beats'],
+    // A pitched sound is the Lead, so the Chart follows it rather than the drums.
+    ['a pluck', (mix: Mix, t: number) => mix.tone(t, 440, 0.08, 0.5, 0, 8), 'between'],
+  ] as const)('stays on the pulse with %s three quarters through each Beat', (_, sound, followed) => {
+    const track = backbeat(bpm, 0.75, sound);
+    const analysis = analyse(track.mix.data, track.mix.rate);
+    expect(match(analysis.beats, track.beats, 0.035).precision).toBeGreaterThan(0.9);
+    expect(match(makeChart(analysis, 'normal').map((n) => n.time), track[followed], 0.05).recall).toBeGreaterThan(0.9);
   });
 });
 
 it.each([100, 120])('keeps the Beats under loud swung off-beats at %i BPM', (bpm) => {
-  const { mix, beats } = backbeat(bpm, (m, t, beat) => m.tone(t + (beat * 2) / 3, 220, 0.15, 0.9));
+  const { mix, beats, between } = backbeat(bpm, 2 / 3, (m, t) => m.tone(t, 220, 0.15, 0.9));
   const analysis = analyse(mix.data, mix.rate);
+  expect(match(analysis.beats, beats, 0.035).recall).toBeGreaterThan(0.9);
   for (const difficulty of ['normal', 'hard'] as const) {
     const times = makeChart(analysis, difficulty).map((n) => n.time);
-    expect(match(times, beats, 0.05).recall, difficulty).toBeGreaterThan(0.9);
+    expect(match(times, between, 0.05).recall, difficulty).toBeGreaterThan(0.9);
   }
+});
+
+it('moves a grid tracked on the off-beat to where the snares are', () => {
+  // The loudest attacks, and so the tracker, sit half a Beat after the snares.
+  const hopSeconds = 0.01;
+  const envelope = new Float32Array(3000);
+  const onsets: Onset[] = [];
+  const at = (time: number, loud: number, low: number, brightness: number) => {
+    envelope[Math.round(time / hopSeconds)] = loud;
+    onsets.push({ time, strength: loud, brightness, low, sustain: 0, thump: 0, noise: 0, width: 0, tone: 0, pitch: 0 });
+  };
+  for (let i = 0; i < 56; i++) {
+    const beat = 1 + i / 2;
+    at(beat, 0.8, i % 2 ? 0.1 : 0.6, i % 2 ? 0.9 : 0.2);
+    at(beat + 0.25, 1, 0.4, 0.3);
+  }
+  const { beats, tempo } = trackBeats(envelope, hopSeconds, onsets);
+  expect(tempo).toBeCloseTo(120, 0);
+  const onBeat = beats.filter((t) => Math.abs(t * 2 - Math.round(t * 2)) < 0.1);
+  expect(onBeat.length / beats.length).toBeGreaterThan(0.95);
 });

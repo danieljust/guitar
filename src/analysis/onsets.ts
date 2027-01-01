@@ -28,13 +28,14 @@ export function novelty(s: Spectrum): { envelope: Float32Array; median: Float32A
   return { envelope, median };
 }
 
-export function pickOnsets(s: Spectrum, envelope: Float32Array, median: Float32Array): Onset[] {
+/** `sensitivity` below 1 lowers the threshold, to find fainter attacks. */
+export function pickOnsets(s: Spectrum, envelope: Float32Array, median: Float32Array, sensitivity = 1): Onset[] {
   const { flux } = s;
   const neighbourhood = Math.max(1, Math.round(ANALYSIS.minOnsetGap / s.hopSeconds));
   const local = Math.round(ANALYSIS.localSeconds / s.hopSeconds);
   const peaks: number[] = [];
   for (let n = 0; n < s.frames; n++) {
-    if (flux[n] < median[n] * ANALYSIS.thresholdRatio + ANALYSIS.thresholdFloor) continue;
+    if (flux[n] < median[n] * (1 + (ANALYSIS.thresholdRatio - 1) * sensitivity) + ANALYSIS.thresholdFloor * sensitivity) continue;
     let isPeak = true;
     for (let d = 1; d <= neighbourhood && isPeak; d++) {
       if (n - d >= 0 && flux[n - d] >= flux[n]) isPeak = false;
@@ -65,6 +66,10 @@ export function pickOnsets(s: Spectrum, envelope: Float32Array, median: Float32A
       brightness: s.brightness[n],
       low: s.lowShare[n],
       sustain: sustain(s, n, kept[i + 1]),
+      thump: around(s.thump, n),
+      noise: around(s.noise, n),
+      width: around(s.width, n),
+      ...newTone(s, n),
     };
   });
 }
@@ -124,4 +129,58 @@ function sustain(s: Spectrum, onset: number, nextOnset: number | undefined): num
     }
   }
   return (end - onset) * hopSeconds;
+}
+
+/** The bands of an attack can peak a frame either side of the total. */
+const around = (values: Float32Array, n: number) => Math.max(values[n], values[n - 1] ?? 0, values[n + 1] ?? 0);
+
+/**
+ * Pitched sound that starts at frame `onset`: spectral peaks that were not there before and are still there
+ * once a drum hit has mostly died away. Partials are grouped by fundamental, and what belongs to a
+ * fundamental below 200 Hz (bass, kick) is left out.
+ */
+function newTone(s: Spectrum, onset: number): { tone: number; pitch: number } {
+  const { magnitude, bins, binHz, hopSeconds, frames } = s;
+  const from = onset + Math.round(ANALYSIS.toneWindow[0] / hopSeconds);
+  const to = Math.min(frames - 1, onset + Math.round(ANALYSIS.toneWindow[1] / hopSeconds));
+  const before = Math.max(0, onset - Math.round(0.05 / hopSeconds));
+  const mean = new Float64Array(bins);
+  for (let n = from; n <= to; n++) for (let k = 0; k < bins; k++) mean[k] += magnitude[n * bins + k] / (to - from + 1);
+
+  const peaks: { hz: number; level: number }[] = [];
+  for (let k = 2; k < bins - 2; k++) {
+    if (mean[k] < ANALYSIS.tonePeakFloor || mean[k] < mean[k - 1] || mean[k] <= mean[k + 1]) continue;
+    const near = Array.from(mean.subarray(Math.max(0, k - 12), k + 13)).sort((a, b) => a - b);
+    if (mean[k] < ANALYSIS.tonePeakRatio * near[near.length >> 1]) continue;
+    let old = 0;
+    for (let n = before; n < onset - 2; n++) old = Math.max(old, magnitude[n * bins + k]);
+    const a = mean[k - 1];
+    const c = mean[k + 1];
+    const shift = (0.5 * (a - c)) / (a - 2 * mean[k] + c || -1);
+    // A note already ringing also wavers; only a clear rise is a new one.
+    if (mean[k] - old > ANALYSIS.toneRise * mean[k]) peaks.push({ hz: (k + shift) * binHz, level: mean[k] - old });
+  }
+
+  const harmonicOf = (hz: number, base: number) => {
+    const h = Math.round(hz / base);
+    return h >= 1 && h <= 6 && Math.abs(hz - h * base) < Math.max(0.03 * hz, binHz) ? h : 0;
+  };
+  // Harmonics of a bass note fade as they climb; a peak that stands well above that is a sound of its own.
+  const ofBass = (p: { hz: number; level: number }) =>
+    peaks.some((b) => b.hz < ANALYSIS.toneFromHz && harmonicOf(p.hz, b.hz) > 1 && p.level * harmonicOf(p.hz, b.hz) <= 1.5 * b.level);
+  const own = peaks.filter((p) => p.hz >= ANALYSIS.toneFromHz && !ofBass(p));
+  let tone = 0;
+  let pitch = 0;
+  for (const base of own) {
+    let sum = 0;
+    for (const p of own) {
+      const h = harmonicOf(p.hz, base.hz);
+      if (h) sum += p.level / h;
+    }
+    if (sum > tone) {
+      tone = sum;
+      pitch = Math.log2(base.hz);
+    }
+  }
+  return { tone, pitch };
 }

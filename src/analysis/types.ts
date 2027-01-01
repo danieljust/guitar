@@ -10,6 +10,16 @@ export interface Onset {
   sustain: number;
   /** Share of the attack below 200 Hz, used to find the first Beat of a bar. */
   low: number;
+  /** How much rose below 200 Hz: a kick or a bass note. */
+  thump: number;
+  /** How much rose above 2 kHz: a snare, clap or hi-hat. */
+  noise: number;
+  /** 0 to 1, how much of the middle range rose at once: high for a snare, low for a pitched note. */
+  width: number;
+  /** Level of the new pitched sound above 200 Hz that is still there after the attack; 0 if none. */
+  tone: number;
+  /** Fundamental of that sound in octaves (log2 of Hz); 0 if none. */
+  pitch: number;
 }
 
 export interface Analysis {
@@ -18,10 +28,10 @@ export interface Analysis {
   tempo: number;
   beatConfidence: number;
   onsets: Onset[];
+  /** Attacks too faint to be Onsets, used to keep a Chart going where nothing louder sounds. */
+  weak: Onset[];
   /** RMS of the whole Track in dBFS. */
   loudness: number;
-  /** RMS per `ENERGY_STEP` seconds. */
-  energy: number[];
 }
 
 export interface Note {

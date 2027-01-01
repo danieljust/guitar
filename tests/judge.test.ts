@@ -100,12 +100,12 @@ it('leaves Notes before a seek alone', () => {
 it('judges the new Chart from where the Difficulty was changed', () => {
   const analysis: Analysis = {
     duration: 40,
-    onsets: Array.from({ length: 300 }, (_, i) => ({ time: 2 + i / 8, strength: 1, brightness: (i % 5) / 4, sustain: 0, low: 0.2 })),
+    weak: [],
+    onsets: Array.from({ length: 300 }, (_, i) => ({ time: 2 + i / 8, strength: 1, brightness: (i % 5) / 4, sustain: 0, low: 0.2, thump: 1, noise: 0, width: 0, tone: 0, pitch: 0 })),
     beats: Array.from({ length: 80 }, (_, i) => i / 2),
     tempo: 120,
     beatConfidence: 1,
     loudness: -12,
-    energy: Array<number>(80).fill(0.2),
   };
   const easy = makeChart(analysis, 'easy');
   const hard = makeChart(analysis, 'hard');

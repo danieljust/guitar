@@ -12,6 +12,11 @@ export interface Spectrum {
   flux: Float32Array;
   lowShare: Float32Array;
   brightness: Float32Array;
+  /** Mean rise per bin below 200 Hz and above 2 kHz. */
+  thump: Float32Array;
+  noise: Float32Array;
+  /** Share of the bins between 200 Hz and 2 kHz that rose clearly. */
+  width: Float32Array;
 }
 
 /** Frame `n` is centred on sample `n * hop`. */
@@ -31,6 +36,9 @@ export function spectrum(samples: Float32Array, sampleRate: number, gain: number
   const flux = new Float32Array(frames);
   const lowShare = new Float32Array(frames);
   const brightness = new Float32Array(frames);
+  const thump = new Float32Array(frames);
+  const noise = new Float32Array(frames);
+  const width = new Float32Array(frames);
   const history = Array.from({ length: ANALYSIS.fluxLag + 1 }, () => new Float32Array(half));
   const re = new Float64Array(size);
   const im = new Float64Array(size);
@@ -64,6 +72,7 @@ export function spectrum(samples: Float32Array, sampleRate: number, gain: number
           if (k + d < half) before = Math.max(before, previous[k + d]);
         }
         const up = current[k] - before;
+        if (band === 1 && up > ANALYSIS.clearRise) width[n] += 1 / (edges[2] - edges[1]);
         if (up > 0) {
           sum += up;
           pitchSum += up * Math.log2(k * binHz);
@@ -72,7 +81,11 @@ export function spectrum(samples: Float32Array, sampleRate: number, gain: number
       rise += sum;
       const contribution = (ANALYSIS.bandWeights[band] * sum) / (edges[band + 1] - edges[band]);
       weighted += contribution;
-      if (band === 0) lowShare[n] = contribution;
+      if (band === 0) {
+        lowShare[n] = contribution;
+        thump[n] = sum / (edges[1] - edges[0]);
+      }
+      if (band === 2) noise[n] = sum / (edges[3] - edges[2]);
     }
     flux[n] = weighted;
     lowShare[n] = weighted > 0 ? lowShare[n] / weighted : 0;
@@ -81,7 +94,7 @@ export function spectrum(samples: Float32Array, sampleRate: number, gain: number
 
     if (n % 512 === 0) progress(n / frames);
   }
-  return { frames, hopSeconds: hop / sampleRate, binHz, bins, magnitude, flux, lowShare, brightness };
+  return { frames, hopSeconds: hop / sampleRate, binHz, bins, magnitude, flux, lowShare, brightness, thump, noise, width };
 }
 
 const clamp = (v: number) => Math.min(1, Math.max(0, v));

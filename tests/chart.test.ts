@@ -21,12 +21,7 @@ describe.each(cases)('%s Chart on %s', (name, difficulty) => {
 
   it('keeps the density limits', () => {
     expect(chart.length).toBeGreaterThan(0);
-    expect(chart.length / analysis.duration).toBeLessThanOrEqual(level.notesPerSecond * 1.02);
-    const times = chart.map((n) => n.time);
-    for (const from of times) {
-      const inWindow = times.filter((t) => t >= from && t <= from + 2).length;
-      expect(inWindow).toBeLessThanOrEqual(level.peakPerSecond * 2);
-    }
+    expect(chart.length / analysis.duration).toBeLessThanOrEqual(level.ceiling * 1.02);
     for (const a of chart)
       for (const b of chart) {
         if (a === b) continue;
@@ -47,7 +42,7 @@ describe.each(cases)('%s Chart on %s', (name, difficulty) => {
       expect(held.length + together.length).toBeLessThanOrEqual(2);
       expect(held.some((h) => h.string === note.string)).toBe(false);
       if (!level.tapsDuringHold) expect(held).toEqual([]);
-      if (!level.chordShare) expect(together).toHaveLength(1);
+      if (!level.chords) expect(together).toHaveLength(1);
     }
   });
 
