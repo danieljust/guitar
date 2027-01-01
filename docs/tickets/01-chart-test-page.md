@@ -39,3 +39,11 @@ Not in scope: scoring, tap input, calibration, song colours, saved scores, deplo
 - [ ] A 4-minute Track is analysed without blocking the page; measured time is reported.
 - [ ] No sideways scrolling at 360 px wide, and controls are at least 44 px tall.
 - [ ] Audio is never sent over the network or written to storage.
+
+## Known limits (accepted until a real Track shows they matter)
+
+- Backbeat at 63-67 BPM with a loud stab just before the Beat: the grid moves half a Beat. Shift beats fixes it.
+- Loud swung off-beats at 140-160 BPM: the grid is a third of a Beat off. No control fixes it.
+- Some one-drop, dembow and off-beat drum patterns land off the pulse.
+- Loud low-passed hiss gets Notes.
+- No test protects `choosePhase` in `beats.ts`.

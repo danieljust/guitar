@@ -31,3 +31,10 @@ Not in scope: points, Multiplier, results, calibration, song colours.
 - [ ] Two simultaneous touches both register. Touching the Strings never scrolls or zooms the page, and the rest of the page still scrolls.
 - [ ] Losing a touch (cancel, tab hidden, pause) never leaves a String stuck as pressed.
 - [ ] Works in a sandboxed iframe with an opaque origin.
+
+## Follow-ups from validation (accepted, not blocking)
+
+- A main-thread stall over about 170 ms can lose an on-time press (`play.ts`, `judge.ts`).
+- With high output latency, pausing just before a Note and resuming counts it as missed (`player.ts`).
+- No test protects "nearest Note" in `judge.ts`.
+- A miss barely shows, and a Combo reset has no cue.
