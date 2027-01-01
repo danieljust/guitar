@@ -44,3 +44,13 @@ Not in scope: beat tracking, judging, the page's look.
 - [ ] Every Note is within 50 ms of a real sound. The same input gives the same Chart. Minimum gaps, no overlap, and at most two presses at once still hold exactly.
 - [ ] Easy has no more Notes than Normal, and Normal no more than Hard, in every section.
 - [ ] A 4-minute Track is still analysed in under 3 seconds on the development machine.
+
+## Known limits (accepted until a real Track shows they matter)
+
+Measured on the validator's synthetic songs; the 2% hole target is not met there.
+
+- Very fast metal tracked at half tempo is thin on Hard, because a whole layer is dropped. Double tempo helps.
+- The noise rule (`parts.ts`) drops real attacks in heavily saturated mixes.
+- Fast metal and funk are sparse on Easy.
+- Drum hits still enter the melody under soft vocals.
+- Dull hiss can still get a few Notes.
