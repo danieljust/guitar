@@ -342,6 +342,7 @@ function frame(stamp: number) {
     }
     playButton.textContent = player.playing ? 'Pause' : 'Play';
   }
+  document.body.classList.toggle('playing', player.playing && mode() === 'play');
   const view = play.update(player.heardPosition());
   const shown = player.drawnPosition(stamp + frameTime);
   const place = seeking ? Number(seekBar.value) : Math.max(0, Math.min(shown, player.duration));

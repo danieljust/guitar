@@ -35,11 +35,7 @@
         </div>
       </div>
 
-      <div class="row">
-        <input id="seek" type="range" min="0" max="0" step="0.01" value="0" aria-label="Position in the Track" />
-        <output id="time">0:00 / 0:00</output>
-      </div>
-      <div class="row">
+      <div class="row" id="start">
         <button id="play" type="button" class="primary" disabled>Play</button>
         <fieldset id="difficulty">
           <legend>Difficulty</legend>
@@ -48,7 +44,7 @@
           <label><input type="radio" name="difficulty" value="hard" />Hard</label>
         </fieldset>
       </div>
-      <div class="row">
+      <div class="row" id="modes">
         <fieldset id="mode">
           <legend>Mode</legend>
           <label><input type="radio" name="mode" value="watch" />Watch</label>
@@ -58,6 +54,10 @@
     </main>
     <details id="tuning">
       <summary>Tuning</summary>
+      <div class="row">
+        <input id="seek" type="range" min="0" max="0" step="0.01" value="0" aria-label="Position in the Track" />
+        <output id="time">0:00 / 0:00</output>
+      </div>
       <div class="row">
         <fieldset id="follow">
           <legend>Follow</legend>

@@ -10,6 +10,8 @@ Press Play, then tap each String as a Note reaches the Strike line, or use the k
 
 ## Timing
 
+While you play along, everything except **Pause** is hidden so that nothing can be hit by accident. The position slider is under **Tuning**.
+
 If your taps feel late or early, open **Tuning** below the game, press **Set timing** and tap along to the clicks. While you play, the page may also say how late your taps land and offer **Fix timing**. **−** and **+** move the timing by 10 ms (plus is later), and **Reset** returns it to zero. The value is remembered in this browser; nothing else is stored. **Timing details**, also under Tuning, shows what your device reports.
 
 ## Run, build, test

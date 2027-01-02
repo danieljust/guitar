@@ -9,6 +9,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--ground); color: var(--cream); }
 main {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -28,6 +29,10 @@ p { margin: 0; }
 #message { color: var(--turquoise); }
 #message.error { color: #ffb4a8; }
 progress { width: 100%; accent-color: var(--turquoise); }
+/* While playing along nothing near the thumbs can be hit by accident: only Pause is left, at the top. */
+.playing #demo, .playing .file, .playing #difficulty, .playing #modes, .playing #tuning:not([open]) { display: none; }
+.playing #start { position: absolute; top: 4px; right: 10px; }
+.playing .title { padding-right: 96px; min-height: 44px; }
 /* The Strings take every touch on them; the rest of the page scrolls as usual. */
 .stage { position: relative; flex: 1; min-height: 180px; }
 canvas {
