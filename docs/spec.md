@@ -41,7 +41,7 @@ Agreed with the owner on 2027-01-01. Terms are defined in [GLOSSARY.md](../GLOSS
 
 ## Technology
 
-- TypeScript and Vite, canvas for the Strings, no UI framework. Own analysis code in a Web Worker; no GPL or AGPL dependencies.
+- TypeScript and Vite, no UI framework. Canvas for the Strings until the neon look, then Three.js ([ADR 0001](adr/0001-three-js-tilted-strings.md)). Own analysis code in a Web Worker; no GPL or AGPL dependencies.
 - Deployed to GitHub Pages from `main` by GitHub Actions.
 
 ## Later, not now

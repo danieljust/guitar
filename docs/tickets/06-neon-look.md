@@ -32,7 +32,10 @@ Neon, PBR textures, planar reflections, emissive bloom, volumetric light, color 
 
 Three quality levels, chosen by measured frame time, with a manual setting.
 
-## Open decisions
+## Decided
 
-1. Camera: flat as now, or a floor tilted into the distance. Reflections and light need a surface to show on.
-2. Renderer: Three.js (MIT, large but quick to build with) or small hand-written WebGL2 shaders. The spec says "canvas, no UI framework", so either one changes it; write an ADR once chosen.
+Gentle tilt and Three.js, by the owner on 2027-01-02. See [ADR 0001](../adr/0001-three-js-tilted-strings.md).
+
+## First step
+
+A throwaway visual demo of one driving section, to open on a phone, before the real game is touched. It shows the frame rate and lets each effect be switched off.
