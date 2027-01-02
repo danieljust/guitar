@@ -604,7 +604,8 @@ function assignStrings(selected: Selected[], level: Level): Note[] {
         if (c.time - thumbs[thumb].time < 2 * CHART.fastGap && Math.abs(string - thumbs[thumb].string) > 1) cost += 10;
         if (thumb === previous.thumb) cost += fast ? 6 : 0.5;
         if (string === previous.string && previous.repeats >= 2) cost += 4;
-        if (string === kept) cost -= 100;
+        // Not where that would repeat a String in a fast passage.
+        if (string === kept && !(fast && string === previous.string)) cost -= 100;
         if (!best || cost < best.cost) best = { string, thumb, cost };
       }
     }
