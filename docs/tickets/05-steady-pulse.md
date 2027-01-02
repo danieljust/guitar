@@ -20,7 +20,13 @@ Measured on synthetic songs, Normal averages about 2.1 and Hard about 2.6 Notes 
 5. **Double Notes** on Hard only: on strong accents that repeat (such as the first Beat of a bar or the snare), up to about 10%.
 6. **Targets** on a busy Track, averaged: Easy 1.2 to 2, Normal 2.5 to 3.5, Hard 4 to 5.5 Notes per second. These are results to check, not quotas to fill with Notes that have no sound.
 7. **"Amount of Notes" control** in Tuning: five steps, middle by default, that move the pulse choice and the added Lead Notes for the current Difficulty. Saved with the settings.
-8. Replace the rules of ticket 03 that this makes pointless (`carry`, layer dropping and similar). Delete rather than layer.
+8. **"Follow" switch: Rhythm or Melody.** The owner wants to compare the two as the base of a Chart.
+   - Rhythm (default): everything above, pulse first and Lead on top.
+   - Melody: the melodic Lead comes first and is played whole, as in ticket 03. The pulse only fills where the melody leaves room, at the same pulse positions through the section, so it is fuller than ticket 03 was.
+   - Where a section has no clear melody, Melody falls back to Rhythm, and the page says so, such as "No clear melody here: following the rhythm".
+   - Switching during playback changes the Chart at once, without a restart or loss of sync. Saved with the settings. It is the first control in Tuning.
+   - Both use the same targets, pulse choice and String rules. They differ in what wins when two Notes are too close, and in what is added first.
+9. Replace the rules of ticket 03 that this makes pointless. Keep one code path with the base as a parameter, not two generators.
 
 ## Acceptance criteria
 
@@ -36,3 +42,5 @@ Measured old (d8f60ce) against new, on the existing arrangements, the validator'
 - [ ] Minimum gaps, no overlap, at most two presses, thumbs within reach, same input gives same Chart, Easy <= Normal <= Hard per section: hold exactly.
 - [ ] Fast metal at 180 to 210 BPM: Hard at least 4 Notes per second without touching the tempo buttons.
 - [ ] The control changes the Chart during playback without losing sync, and holds at 360 px.
+- [ ] Follow: on arrangements with a clear melody, Melody has a Note on at least 95% of melody Onsets on Hard and 90% on Normal; Rhythm meets the steadiness figures. The two Charts differ audibly (at least 15% of Notes) on those arrangements, and are the same where there is no melody.
+- [ ] All invariants hold for both settings of Follow and all five amounts.
