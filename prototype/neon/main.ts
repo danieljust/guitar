@@ -194,7 +194,8 @@ window.addEventListener('keyup', (event) => lift(event.code, event));
 
 // ---------- Panel ----------
 
-const effects: Effects = { pbr: true, reflections: true, bloom: true, beams: true, grade: true };
+const effects: Effects = { pbr: false, reflections: true, bloom: true, beams: false, grade: true };
+scene.setEffects(effects);
 const effectNames: Record<keyof Effects, string> = { pbr: 'PBR floor + metal', reflections: 'Reflections', bloom: 'Bloom', beams: 'Light beams', grade: 'Colour grade' };
 let quality: QualityName = 'High';
 let auto = true;
