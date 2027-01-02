@@ -17,6 +17,12 @@ export interface Spectrum {
   noise: Float32Array;
   /** Share of the bins between 200 Hz and 2 kHz that rose clearly. */
   width: Float32Array;
+  /** Rise in level (not in log level) of the three bands, each against its own mean: drums show even in a wall of sound. */
+  rise: Float32Array;
+  /** Total magnitude of the frame. */
+  level: Float32Array;
+  /** 0 to 1, how even the spectrum between 200 and 4000 Hz is: high for noise, low for notes and chords. */
+  flatness: Float32Array;
 }
 
 /** Frame `n` is centred on sample `n * hop`. */
@@ -39,6 +45,12 @@ export function spectrum(samples: Float32Array, sampleRate: number, gain: number
   const thump = new Float32Array(frames);
   const noise = new Float32Array(frames);
   const width = new Float32Array(frames);
+  const bandRise = [new Float32Array(frames), new Float32Array(frames), new Float32Array(frames)];
+  const loudness = new Float32Array(frames);
+  const flatness = new Float32Array(frames);
+  // Judged in stretches, so that a slope across the whole range does not look like a peak.
+  const stretches = [200, 500, 1000, 2000, 4000].map((hz) => Math.round(hz / binHz));
+  const linear = Array.from({ length: ANALYSIS.fluxLag + 1 }, () => new Float32Array(half));
   const history = Array.from({ length: ANALYSIS.fluxLag + 1 }, () => new Float32Array(half));
   const re = new Float64Array(size);
   const im = new Float64Array(size);
@@ -54,8 +66,12 @@ export function spectrum(samples: Float32Array, sampleRate: number, gain: number
     const current = history[n % history.length];
     // Before the start there is silence, which is what the zeroed buffers hold.
     const previous = history[(n + 1) % history.length];
+    const level = linear[n % linear.length];
+    const earlier = linear[(n + 1) % linear.length];
     for (let k = 0; k < half; k++) {
       const m = Math.hypot(re[k], im[k]) * scale;
+      level[k] = m;
+      loudness[n] += m;
       if (k < bins) magnitude[n * bins + k] = m;
       current[k] = Math.log(1 + ANALYSIS.logGain * m);
     }
@@ -79,6 +95,9 @@ export function spectrum(samples: Float32Array, sampleRate: number, gain: number
         }
       }
       rise += sum;
+      let gain = 0;
+      for (let k = edges[band]; k < edges[band + 1]; k++) gain += Math.max(0, level[k] - earlier[k]);
+      bandRise[band][n] = gain;
       const contribution = (ANALYSIS.bandWeights[band] * sum) / (edges[band + 1] - edges[band]);
       weighted += contribution;
       if (band === 0) {
@@ -87,6 +106,16 @@ export function spectrum(samples: Float32Array, sampleRate: number, gain: number
       }
       if (band === 2) noise[n] = sum / (edges[3] - edges[2]);
     }
+    for (let s = 0; s + 1 < stretches.length; s++) {
+      let log = 0;
+      let sum = 0;
+      for (let k = stretches[s]; k < stretches[s + 1]; k++) {
+        log += Math.log(level[k] + 1e-9);
+        sum += level[k] + 1e-9;
+      }
+      const count = stretches[s + 1] - stretches[s];
+      flatness[n] += Math.exp(log / count) / (sum / count) / (stretches.length - 1);
+    }
     flux[n] = weighted;
     lowShare[n] = weighted > 0 ? lowShare[n] / weighted : 0;
     // 60 Hz maps to 0, 8 kHz to 1.
@@ -94,7 +123,12 @@ export function spectrum(samples: Float32Array, sampleRate: number, gain: number
 
     if (n % 512 === 0) progress(n / frames);
   }
-  return { frames, hopSeconds: hop / sampleRate, binHz, bins, magnitude, flux, lowShare, brightness, thump, noise, width };
+  const total = new Float32Array(frames);
+  for (const band of bandRise) {
+    const mean = band.reduce((a, b) => a + b, 0) / frames || 1;
+    for (let n = 0; n < frames; n++) total[n] += band[n] / mean / bandRise.length;
+  }
+  return { flatness, level: loudness, rise: total, frames, hopSeconds: hop / sampleRate, binHz, bins, magnitude, flux, lowShare, brightness, thump, noise, width };
 }
 
 const clamp = (v: number) => Math.min(1, Math.max(0, v));

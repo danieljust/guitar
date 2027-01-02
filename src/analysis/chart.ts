@@ -1,25 +1,37 @@
-import { CHART, LEVELS, type Level } from './config';
+/**
+ * Builds a Chart section by section: a steady Pulse wherever something sounds on it, and the Lead on top by rule.
+ */
+import { AMOUNTS, CHART, DRIVE, LEVELS, PARTS, type Level } from './config';
 import { chooseLeads, membership, type Membership, type Part } from './parts';
-import type { Analysis, Difficulty, Note, Onset } from './types';
+import { scaleTempo } from './tempo';
+import type { Analysis, ChartOptions, Difficulty, Follow, Note, Onset } from './types';
 
 const STRINGS = 5;
+const DIFFICULTIES: Difficulty[] = ['easy', 'normal', 'hard'];
+/** A Beat in ticks, divisible into halves, quarters and thirds. */
+const BEAT = 12;
+const BAR = 4 * BEAT;
+const SECTION = CHART.sectionBeats * BEAT;
+/** Subdivisions of a Beat; swung and triplet phrases use thirds instead. */
+const DIVISION = 4;
 
-/** A moment where something sounds, on the Beat grid if there is one. */
+/** A position on the Beat grid where something sounds. */
 interface Slot {
-  /** The grid point, or the Onset itself where there is none. */
+  /** The grid point. */
   time: number;
+  /** The attack there, or a blank one where only the regular rise of the level tells of a sound. */
   onset: Onset;
-  /** Ticks (twelfths of a Beat) since the first Beat of the first bar; NaN without a trusted grid. */
+  /** Ticks since the first Beat of the first bar. */
   tick: number;
+  /** Counted as sounding because the music goes on, not because anything is struck there. */
+  filler?: boolean;
+  /** The Part of the section's Lead that this sound belongs to, or null. */
+  part: Part | null;
 }
 
 interface Selected extends Slot {
-  /** The Part followed here, or null where a Note carries a rest in the Lead. */
-  part: Part | null;
   duration: number;
   chord: boolean;
-  /** Rings through what would otherwise be an empty stretch, so it must be a Hold. */
-  mustHold: boolean;
 }
 
 interface Grid {
@@ -28,33 +40,47 @@ interface Grid {
   beat: number;
 }
 
-/** A Beat in ticks, divisible into halves, quarters and thirds. */
-const BEAT = 12;
-const BAR = 4 * BEAT;
-/** Subdivisions of a Beat; swung and triplet phrases use thirds instead. */
-const DIVISION = 4;
+interface Section {
+  from: number;
+  to: number;
+  slots: Slot[];
+  /** Attacks too weak to count by themselves: Hard takes them where they make a pattern. */
+  faint: Slot[];
+  lead: Part | null;
+  /** 0 for calm to 1 for fully driving. */
+  drive: number;
+  /** Ticks between the finest grid positions: a third or a quarter of a Beat. */
+  step: number;
+}
 
-const select = (slot: Slot, part: Part | null): Selected => ({ ...slot, part, duration: 0, chord: false, mustHold: false });
+interface Layout {
+  sections: Section[];
+  grid: Grid;
+}
 
-export function makeChart(analysis: Analysis, difficulty: Difficulty): Note[] {
+/** The sections of a Chart, with whether each has a melody to follow and how hard it drives. */
+export function sectionsOf(analysis: Analysis): { from: number; to: number; melody: boolean; drive: number }[] {
+  return (layOut(analysis)?.sections ?? []).map(({ from, to, lead, drive }) => ({ from, to, melody: lead === 'melody', drive }));
+}
+
+export function makeChart(analysis: Analysis, difficulty: Difficulty, { follow = 'rhythm', amount = 0 }: ChartOptions = {}): Note[] {
   const level = LEVELS[difficulty];
-  const grid = makeGrid(analysis);
-  const parts = membership(analysis.onsets);
-  const { slots, faint } = place(analysis, grid);
-  const followed = followLead(slots, parts);
-  const lead = grid ? repair(followed, faint, parts) : followed;
-  const kept = grid ? simplify(lead, analysis.duration, grid, level) : spaceOut(lead, level);
-  const carried = carry(kept, slots, faint, parts, grid, level, analysis.duration);
-  const timed = retime(carried, level, analysis.duration);
-  return assignStrings(addHolds(timed, grid, level, analysis.duration), level);
+  const layout = layOut(analysis);
+  const selected = layout ? choose(layout, difficulty, follow, amount, analysis.duration) : spaceOut(analysis, level);
+  const timed = retime(selected, level, analysis.duration);
+  return assignStrings(addHolds(timed, layout?.grid ?? null, level, analysis.duration), level);
 }
 
 function makeGrid(analysis: Analysis): Grid | null {
-  const { beats, beatConfidence, duration } = analysis;
-  if (beats.length < 4 || beatConfidence < CHART.minBeatConfidence) return null;
-  const beat = (beats[beats.length - 1] - beats[0]) / (beats.length - 1);
+  if (analysis.beats.length < 4 || analysis.beatConfidence < CHART.minBeatConfidence) return null;
+  let folded = analysis;
+  const period = () => (folded.beats[folded.beats.length - 1] - folded.beats[0]) / (folded.beats.length - 1);
+  while (period() < CHART.beatSeconds && folded.beats.length >= 8) folded = scaleTempo(folded, 0.5);
+  while (period() >= 2 * CHART.beatSeconds) folded = scaleTempo(folded, 2);
+  const { duration } = folded;
+  const beat = period();
   // Extend to both ends of the Track so that a pickup or an outro still snaps.
-  const all = [...beats];
+  const all = [...folded.beats];
   while (all[0] > 0) all.unshift(all[0] - beat);
   while (all[all.length - 1] < duration) all.push(all[all.length - 1] + beat);
   const triplet = tripletBeats(analysis, all);
@@ -106,53 +132,6 @@ function tripletBeats({ onsets }: Analysis, beats: number[]): boolean[] {
   });
 }
 
-/**
- * Puts every Onset on the grid (`slots`), and every faint attack too (`faint`). An Onset off the grid keeps its
- * own time unless it is a flam of one that is on it.
- */
-function place(analysis: Analysis, grid: Grid | null): { slots: Slot[]; faint: Slot[] } {
-  const { onsets, weak } = analysis;
-  if (!grid) {
-    const raw = (list: Onset[]) => list.map((onset) => ({ time: onset.time, onset, tick: NaN }));
-    return { slots: raw(onsets), faint: raw(weak) };
-  }
-  const snap = (list: Onset[]) => {
-    const byTick = new Map<number, Slot>();
-    const loose: Onset[] = [];
-    let i = 0;
-    for (const onset of list) {
-      while (i + 1 < grid.times.length && Math.abs(grid.times[i + 1] - onset.time) <= Math.abs(grid.times[i] - onset.time)) i++;
-      if (Math.abs(grid.times[i] - onset.time) > CHART.snapTolerance) {
-        loose.push(onset);
-        continue;
-      }
-      const tick = grid.ticks[i];
-      const held = byTick.get(tick);
-      byTick.set(tick, { time: grid.times[i], tick, onset: held ? together(held.onset, onset) : onset });
-    }
-    return { byTick, loose };
-  };
-
-  const strong = snap(onsets);
-  // The bar starts on whichever of four Beats gets the most bass.
-  const phases = [0, 0, 0, 0];
-  for (const { tick, onset } of strong.byTick.values())
-    if (mod(tick, BEAT) === 0) phases[mod(tick / BEAT, 4)] += onset.strength * onset.low;
-  const shift = phases.indexOf(Math.max(...phases)) * BEAT;
-
-  const slots = [...strong.byTick.values()];
-  const apart = CHART.fastGap / 2;
-  let i = 0;
-  for (const onset of strong.loose) {
-    while (i + 1 < grid.times.length && grid.times[i + 1] <= onset.time) i++;
-    if (onset.time < grid.times[0] || slots.some((s) => Math.abs(s.time - onset.time) < apart)) continue;
-    // Between grid points: the finest layer.
-    slots.push({ time: onset.time, tick: grid.ticks[i] + 1, onset });
-  }
-  const finish = (list: Slot[]) => list.map((s) => ({ ...s, tick: s.tick - shift })).sort((a, b) => a.time - b.time);
-  return { slots: finish(slots), faint: finish([...snap(weak).byTick.values()]) };
-}
-
 /** Two attacks on one grid point are heard as one sound with the qualities of both. */
 function together(a: Onset, b: Onset): Onset {
   const main = a.strength >= b.strength ? a : b;
@@ -168,67 +147,170 @@ function together(a: Onset, b: Onset): Onset {
   };
 }
 
-const sectionOf = (slot: Slot) => Math.floor(Number.isNaN(slot.tick) ? slot.time / CHART.sectionSeconds : slot.tick / (CHART.sectionBeats * BEAT));
+/** An attack on a grid point, and whether it stands out from its surroundings. */
+interface Heard {
+  onset: Onset;
+  real: boolean;
+}
 
-/** The sounds of the Lead, section by section. */
-function followLead(slots: Slot[], parts: Membership): Selected[] {
-  const sections = new Map<number, Slot[]>();
-  for (const slot of slots) {
-    const key = sectionOf(slot);
-    if (!sections.has(key)) sections.set(key, []);
-    sections.get(key)!.push(slot);
-  }
-  const list = [...sections.values()];
-  const leads = chooseLeads(
-    list.map((section) => section.map((s) => s.onset)),
-    parts,
-  );
-  return list.flatMap((section, i) => {
-    const part = leads[i];
-    return part ? section.filter((s) => parts.has(s.onset, part)).map((s) => select(s, part)) : [];
-  });
+const blank = (time: number): Onset => ({ time, strength: 0, contrast: 0, brightness: 0.5, sustain: 0, low: 0, thump: 0, noise: 0, width: 0, tone: 0, pitch: 0 });
+
+/** The largest rise in level within a few frames of `time`. */
+function riseAt({ rise, riseHop }: Analysis, time: number): number {
+  const at = Math.round(time / riseHop);
+  let most = 0;
+  for (let n = at - 3; n <= at + 3; n++) most = Math.max(most, rise[n] ?? 0);
+  return most;
 }
 
 /**
- * Where most repeats of a bar have a Lead sound and one lacks it, the sound is taken there if anything of
- * the Part can be heard, however faintly.
+ * The grid points of a section that have a sound without an attack of their own: those whose place in the bar
+ * has a rise in level, bar after bar, that the moments right beside it do not.
  */
-function repair(lead: Selected[], faint: Slot[], parts: Membership): Selected[] {
-  const bars = new Map<number, Selected[]>();
-  for (const slot of lead) {
-    const bar = Math.floor(slot.tick / BAR);
-    if (!bars.has(bar)) bars.set(bar, []);
-    bars.get(bar)!.push(slot);
+function regular(analysis: Analysis, grid: Grid, indices: number[], shift: number): number[] {
+  const places = new Map<number, { index: number; rise: number }[]>();
+  let beside = 0;
+  for (const index of indices) {
+    const at = mod(grid.ticks[index] - shift, BAR);
+    if (!places.has(at)) places.set(at, []);
+    places.get(at)!.push({ index, rise: riseAt(analysis, grid.times[index]) });
+    beside += riseAt(analysis, grid.times[index] + grid.beat / 8);
   }
-  const groups: { part: Part | null; rhythm: Set<number>; bars: { bar: number; ticks: Set<number> }[] }[] = [];
-  for (const [bar, members] of bars) {
-    const ticks = new Set(members.map((s) => mod(s.tick, BAR)));
-    const part = members[0].part;
-    let group = groups.find((g) => {
-      if (g.part !== part) return false;
-      const shared = [...ticks].filter((t) => g.rhythm.has(t)).length;
-      return shared >= CHART.sameBar * (ticks.size + g.rhythm.size - shared);
-    });
-    if (!group) groups.push((group = { part, rhythm: ticks, bars: [] }));
-    group.bars.push({ bar, ticks });
+  beside /= indices.length || 1;
+  const found: number[] = [];
+  for (const group of places.values()) {
+    const mean = group.reduce((sum, s) => sum + s.rise, 0) / group.length;
+    if (group.length < CHART.regularBars || mean < Math.max(CHART.leastRise, CHART.regularRise * beside)) continue;
+    // Nor is the tail of a much bigger sound a sixteenth before it a sound of its own.
+    const before = group.reduce((sum, s) => sum + riseAt(analysis, grid.times[s.index] - grid.beat / 4), 0) / group.length;
+    if (mean < CHART.tailShare * before) continue;
+    for (const s of group) if (s.rise >= CHART.barShare * mean) found.push(s.index);
   }
-
-  const sounds = new Map(faint.map((s) => [s.tick, s]));
-  const added: Selected[] = [];
-  for (const { part, bars: repeats } of groups) {
-    if (repeats.length < 3 || !part) continue;
-    const times = new Map<number, number>();
-    for (const { ticks } of repeats) for (const tick of ticks) times.set(tick, (times.get(tick) ?? 0) + 1);
-    for (const [position, count] of times) {
-      if (2 * count <= repeats.length) continue;
-      for (const { bar, ticks } of repeats) {
-        const sound = sounds.get(bar * BAR + position);
-        if (!ticks.has(position) && sound && parts.faintly(sound.onset, part)) added.push(select(sound, part));
-      }
-    }
-  }
-  return [...lead, ...added].sort((a, b) => a.time - b.time);
+  return found;
 }
+
+/** Puts every attack on its nearest grid point and splits the Track into sections. */
+function layOut(analysis: Analysis): Layout | null {
+  const grid = makeGrid(analysis);
+  if (!grid) return null;
+  const parts = membership(analysis.onsets);
+  const attacks = new Map<number, Heard>();
+  let i = 0;
+  for (const onset of analysis.onsets) {
+    while (i + 1 < grid.times.length && Math.abs(grid.times[i + 1] - onset.time) <= Math.abs(grid.times[i] - onset.time)) i++;
+    if (Math.abs(grid.times[i] - onset.time) > CHART.snapTolerance) continue;
+    const held = attacks.get(i);
+    const real = parts.standsOut(onset);
+    // A sound that stands out is not mixed with the ripples around it.
+    if (!held || (real && !held.real)) attacks.set(i, { onset, real });
+    else if (real) held.onset = together(held.onset, onset);
+  }
+  const real = [...attacks].filter(([, a]) => a.real);
+  if (!real.length) return { sections: [], grid };
+
+  // Of four Beats the bar starts on one of the two alternate ones struck harder, the one with more bass.
+  const bass = [0, 0, 0, 0];
+  const struck = [0, 0];
+  for (const [index, { onset }] of real) {
+    if (mod(grid.ticks[index], BEAT) !== 0) continue;
+    const phase = mod(grid.ticks[index] / BEAT, 4);
+    bass[phase] += onset.strength * onset.low;
+    struck[phase % 2] += onset.strength;
+  }
+  const strong = struck[1] > struck[0] ? 1 : 0;
+  let shift = (bass[strong + 2] > bass[strong] ? strong + 2 : strong) * BEAT;
+  // Sections are counted from the first bar that has a sound.
+  shift += Math.floor((grid.ticks[real[0][0]] - shift) / BAR) * BAR;
+
+  const indices = new Map<number, number[]>();
+  grid.ticks.forEach((tick, index) => {
+    const key = Math.floor((tick - shift) / SECTION);
+    if (!indices.has(key)) indices.set(key, []);
+    indices.get(key)!.push(index);
+  });
+  const found = [...indices.values()].flatMap((points) => {
+    const heard = new Map<number, Onset>();
+    for (const index of points) if (attacks.get(index)?.real) heard.set(index, attacks.get(index)!.onset);
+    const attacked = [...heard.values()];
+    for (const index of regular(analysis, grid, points, shift)) if (!heard.has(index)) heard.set(index, attacks.get(index)?.onset ?? blank(grid.times[index]));
+    const slots: Omit<Slot, 'part'>[] = [...heard].sort((a, b) => a[0] - b[0]).map(([index, onset]) => ({ time: grid.times[index], tick: grid.ticks[index] - shift, onset }));
+    // Thirds where the grid was divided that way.
+    const step = points.some((index) => mod(grid.ticks[index], BEAT) === BEAT / 3) ? BEAT / 3 : BEAT / DIVISION;
+    carry(analysis, grid, points, shift, slots);
+    if (!slots.length) return [];
+    return [{ from: grid.times[points[0]], to: grid.times[points[0]] + CHART.sectionBeats * grid.beat, points, slots, attacked, step }];
+  });
+  const leads = chooseLeads(
+    found.map((s) => s.attacked),
+    parts,
+  );
+
+  const levels = [...analysis.levels].sort((a, b) => a - b);
+  const loud = levels[Math.floor(0.9 * (levels.length - 1))] ?? 0;
+  const ramp = (v: number, [from, to]: number[]) => Math.min(1, Math.max(0, (v - from) / (to - from)));
+  const sections = found.map(({ from, to, points, slots, step }, n): Section => {
+    const lead = leads[n];
+    const seconds = Math.max(grid.beat, Math.min(to, analysis.duration) - Math.max(from, 0));
+    const inside = analysis.levels.slice(Math.max(0, Math.floor(from)), Math.ceil(to));
+    const db = inside.length ? 10 * Math.log10(inside.reduce((sum, v) => sum + 10 ** (v / 10), 0) / inside.length) : loud;
+    const played = slots.filter((s) => !s.filler);
+    const struck = played.filter((s) => mod(s.tick, BEAT) === 0 && (!s.onset.contrast || drum(s.onset, parts))).length;
+    const mean =
+      (ramp(db - loud, DRIVE.quieter) + ramp(played.length / seconds, DRIVE.attacksPerSecond) + ramp(struck / (seconds / grid.beat), DRIVE.beatsStruck)) / 3;
+    const drive = ramp(mean, DRIVE.range);
+    if (drive >= CHART.wallDrive) fillWall(analysis, grid, points, shift, slots);
+    const have = new Set(slots.filter((s) => !s.filler).map((s) => s.tick));
+    const faint = points.flatMap((index) => {
+      const attack = attacks.get(index);
+      const tick = grid.ticks[index] - shift;
+      if (!attack || attack.real || attack.onset.contrast < CHART.faintContrast || have.has(tick)) return [];
+      return [{ time: grid.times[index], tick, onset: attack.onset, part: null }];
+    });
+    return { from, to, lead, step, drive, faint, slots: slots.map((s) => ({ ...s, part: lead && s.onset.contrast && parts.has(s.onset, lead) ? lead : null })) };
+  });
+  return { sections, grid };
+}
+
+/** Adds the half Beats that have no attack of their own where a section is a wall of sound. */
+function fillWall({ sound, riseHop }: Analysis, grid: Grid, points: number[], shift: number, slots: Omit<Slot, 'part'>[]) {
+  const frames = [...sound.subarray(Math.round(grid.times[points[0]] / riseHop), Math.round(grid.times[points[points.length - 1]] / riseHop))].sort((a, b) => a - b);
+  if (frames.length < 2 || frames[Math.floor(0.1 * frames.length)] < CHART.wallFloor * frames[Math.floor(0.9 * frames.length)]) return;
+  const typical = frames[frames.length >> 1];
+  const have = new Set(slots.map((s) => s.tick));
+  // Only between attacks: a wall with none around it may as well be noise.
+  const attacks = slots.filter((s) => s.onset.contrast).map((s) => s.tick);
+  const between = (tick: number) => attacks.some((a) => a >= tick - BAR && a <= tick) && attacks.some((a) => a <= tick + BAR && a >= tick);
+  // Where the half Beats would follow each other too fast to be a Pulse, only the Beats.
+  const apart = grid.beat >= 2 * CHART.shortestHalf ? BEAT / 2 : BEAT;
+  for (const index of points) {
+    const tick = grid.ticks[index] - shift;
+    const time = grid.times[index];
+    if (mod(tick, apart) === 0 && !have.has(tick) && between(tick) && (sound[Math.round(time / riseHop)] ?? 0) >= typical / 2) slots.push({ time, tick, onset: blank(time), filler: true });
+  }
+  slots.sort((a, b) => a.tick - b.tick);
+}
+
+/**
+ * Keeps the Pulse going where the drums stop but the music does not: every second Beat counts as sounding
+ * while notes, chords or voices can be heard there. Steady noise and silence do not count.
+ */
+function carry({ sound, flatness, riseHop }: Analysis, grid: Grid, points: number[], shift: number, slots: Omit<Slot, 'part'>[]) {
+  const sorted = [...sound].sort((a, b) => a - b);
+  const loud = sorted[Math.floor(0.9 * (sorted.length - 1))] ?? 0;
+  const have = new Set(slots.map((s) => s.tick));
+  for (const index of points) {
+    const tick = grid.ticks[index] - shift;
+    const time = grid.times[index];
+    if (mod(tick, 2 * BEAT) !== 0 || have.has(tick)) continue;
+    const at = Math.round(time / riseHop);
+    const level = [...sound.subarray(Math.max(0, at - 4), at + 5)].sort((a, b) => a - b);
+    const even = [...flatness.subarray(Math.max(0, at - 4), at + 5)].sort((a, b) => a - b);
+    if (level[level.length >> 1] >= CHART.audible * loud && even[even.length >> 1] <= CHART.noiseFlatness) slots.push({ time, tick, onset: blank(time), filler: true });
+  }
+  slots.sort((a, b) => a.tick - b.tick);
+}
+
+const drum = (o: Onset, parts: Membership) => o.thump >= PARTS.thump.floor || (o.noise >= PARTS.noise.floor && parts.snare(o));
 
 /** Metrical layers, coarsest first: first Beat of the bar, third, the other Beats, off-beats, anything finer. */
 function layer(tick: number): number {
@@ -240,110 +322,164 @@ function layer(tick: number): number {
   return within === 6 || within === 4 || within === 8 ? 3 : 4;
 }
 
-/** In each section keeps the most layers that respect the ceiling and the minimum gap of the Difficulty. */
-function simplify(lead: Selected[], duration: number, grid: Grid, level: Level): Selected[] {
-  const playable = lead.filter((s) => s.time >= CHART.leadIn && s.time < duration - 0.05);
-  const length = CHART.sectionBeats * grid.beat;
-  const kept: Selected[] = [];
-  for (let from = 0; from < playable.length; ) {
-    let to = from;
-    while (to < playable.length && sectionOf(playable[to]) === sectionOf(playable[from])) to++;
-    const section = playable.slice(from, to);
-    const following = playable[to] && layer(playable[to].tick) === 0 ? playable[to] : undefined;
-    // The first and last sections may be cut short by the ends of the Track.
-    const seconds = Math.max(length / 4, Math.min(length, from ? duration - section[0].time : section[section.length - 1].time - CHART.leadIn + grid.beat));
-    const most = level.ceiling * seconds;
-    let chosen: Selected[] = [];
-    for (let finest = 4; finest >= 0; finest--) {
-      chosen = section.filter((s) => layer(s.tick) <= finest);
-      const run = [...kept.slice(-1), ...chosen, ...(following ? [following] : [])];
-      if (chosen.length <= most && run.every((s, i) => !i || s.time - run[i - 1].time >= level.gapAny)) break;
-    }
-    if (level.chords) {
-      const chords = chosen.filter((s) => s.part === 'melody' && mod(s.tick, BAR) === 0 && s.onset.low > 0.5);
-      if (chosen.length + chords.length <= most) for (const chord of chords) chord.chord = true;
-    }
-    for (const s of chosen) if (!kept.length || s.time - kept[kept.length - 1].time >= level.gapAny) kept.push(s);
-    from = to;
-  }
-  return kept;
-}
-
-/** Without a Beat grid there are no layers: the Lead is thinned to the minimum gap alone. */
-function spaceOut(lead: Selected[], level: Level): Selected[] {
-  const kept: Selected[] = [];
-  for (const s of lead) {
-    if (s.time < CHART.leadIn) continue;
-    if (!kept.length || s.time - kept[kept.length - 1].time >= level.gapAny) kept.push(s);
-  }
-  return kept;
+/** Ticks between Pulse positions: the division or multiple of the Beat nearest `seconds` apart. */
+function pulseTicks(seconds: number, beat: number, step: number, gap: number): number {
+  const options = [4 * BEAT, 2 * BEAT, BEAT, ...(step === 3 ? [BEAT / 2] : []), step].filter((t) => (t / BEAT) * beat >= gap * 0.97);
+  const distance = (t: number) => Math.abs(Math.log(((t / BEAT) * beat) / seconds));
+  return options.reduce((best, t) => (distance(t) < distance(best) ? t : best), 4 * BEAT);
 }
 
 /**
- * Once the Chart has started, no stretch longer than the Difficulty allows is left empty while anything can
- * be heard. Rests are carried by every Beat that has a sound (on Easy, the first and third of the bar); where
- * that leaves too long a stretch, by the sound on the coarsest layer nearest its middle.
+ * The positions of each section, Difficulty by Difficulty, so that a harder one builds on an easier one.
+ * With `follow` rhythm the Pulse comes first; with melody, a section's melody does.
  */
-function carry(kept: Selected[], slots: Slot[], faint: Slot[], parts: Membership, grid: Grid | null, level: Level, duration: number): Selected[] {
-  if (!kept.length) return kept;
-  const beat = grid ? grid.beat : 0.5;
-  const limit = level.longestRest * beat * 1.05;
-  // Only a real attack may fill a rest: noise is full of faint ripples.
-  const sounds = [...slots, ...faint]
-    .filter((s) => parts.standsOut(s.onset) && s.time >= CHART.leadIn && s.time < duration - 0.05)
-    .sort((a, b) => a.time - b.time);
-  const pulse = level.longestRest > 2 ? 1 : 2;
+function choose({ sections, grid }: Layout, difficulty: Difficulty, follow: Follow, amount: number, duration: number): Selected[] {
+  const result: Selected[] = [];
+  for (const section of sections) {
+    const inside = (s: Slot) => s.time >= CHART.leadIn && s.time < duration - 0.05;
+    const slots = section.slots.filter(inside);
+    if (!slots.length) continue;
+    // A section may be cut short by the ends of the Track.
+    const seconds = Math.max((section.to - section.from) / 4, Math.min(section.to, duration) - Math.max(section.from, CHART.leadIn));
+    let chosen: Slot[] = [];
+    let taken: Selected[] = [];
+    for (const easier of DIFFICULTIES) {
+      chosen = pick(section, slots, section.faint.filter(inside), LEVELS[easier], chosen, { beat: grid.beat, seconds, follow, amount });
+      taken = chosen.sort((a, b) => a.time - b.time).map((s) => ({ ...s, duration: 0, chord: false }));
+      addDoubles(taken, LEVELS[easier].doubles);
+      if (easier === difficulty) break;
+    }
+    result.push(...taken);
+  }
+  return result;
+}
 
-  /** Where a Note stops filling the silence: its own time, or the end of a Hold worth making. */
-  const end = (s: Selected) => {
-    const ring = Math.min(s.onset.sustain, CHART.maxHoldSeconds);
-    const minimum = Math.max(CHART.minHoldSeconds, level.holdMinBeats * beat);
-    return s.part === 'melody' && ring >= minimum ? s.time + ring : s.time;
+/** One Difficulty's positions in a section, starting from those of the easier one. */
+function pick(
+  { step, drive, lead }: Section,
+  slots: Slot[],
+  faint: Slot[],
+  level: Level,
+  easier: Slot[],
+  { beat, seconds, follow, amount }: { beat: number; seconds: number; follow: Follow; amount: number },
+): Slot[] {
+  const driving = drive >= 0.5;
+  const [calm, busy] = level.target;
+  const most = (calm + (busy - calm) * drive) * AMOUNTS.target[amount + 2] * seconds;
+  const chosen: Slot[] = [];
+  const gap = level.gapAny * 0.97;
+  const fits = (s: Slot) => chosen.every((c) => Math.abs(c.time - s.time) >= gap);
+  /** Adds what fits of a group, one by one. */
+  const add = (group: Slot[]) => {
+    for (const s of group) if (fits(s)) chosen.push(s);
   };
 
-  // After the last Note the music is over with the last sound, not with the file.
-  const last = sounds.reduce((latest, s) => Math.max(latest, s.time), 0);
-  const result: Selected[] = [];
-  let next = 0;
-  kept.forEach((note, index) => {
-    result.push(note);
-    const following = kept[index + 1];
-    const until = following ? following.time : Math.min(last, duration);
-    let from = note.time;
-    if (until - from <= limit) return;
-    const covered = end(note);
-    if (covered > from) {
-      note.mustHold = true;
-      from = Math.min(covered, until);
+  // The melody, whole layers of it, as far as they are playable.
+  if (follow === 'melody' && lead === 'melody') {
+    for (let finest = 0; finest <= 4; finest++) {
+      const group = slots.filter((s) => s.part && layer(s.tick) === finest);
+      const all = [...chosen, ...group].sort((a, b) => a.time - b.time);
+      if (all.some((s, i) => i && s.time - all[i - 1].time < gap) || all.length > busy * seconds * 1.15) break;
+      chosen.push(...group);
     }
-    if (until - from <= limit) return;
+  }
+  add(easier);
 
-    // A hand back to the Lead needs a little room.
-    const room = Math.max(level.gapAny, beat / 2 - 0.03);
-    while (next < sounds.length && sounds[next].time <= note.time) next++;
-    const inside: Slot[] = [];
-    for (let i = next; i < sounds.length && sounds[i].time <= until - (following ? room : 0); i++)
-      if (sounds[i].time >= from + (from > note.time ? 0 : room)) inside.push(sounds[i]);
+  let spacing = pulseTicks(level.pulse * AMOUNTS.pulse[amount + 2], beat, step, level.gapAny);
+  // Where the music drives, there is never less than one Note a Beat.
+  if (driving) spacing = Math.min(spacing, BEAT);
+  // A Pulse that mostly has no sound gives way to the next slower one.
+  const filled = slots.filter((s) => mod(s.tick, spacing) === 0).length / ((seconds / beat) * (BEAT / spacing));
+  if (spacing < BEAT && filled < 0.5) spacing = spacing === BEAT / 3 ? BEAT : spacing * 2;
+  add(slots.filter((s) => mod(s.tick, spacing) === 0));
 
-    const fill = grid ? inside.filter((s) => layer(s.tick) <= pulse) : [];
-    const chosen: Slot[] = [];
-    for (const s of fill) if (!chosen.length || s.time - chosen[chosen.length - 1].time >= level.gapAny) chosen.push(s);
-    for (;;) {
-      const times = [from, ...chosen.map((s) => s.time), until];
-      const between = (i: number) => inside.filter((s) => s.time - times[i - 1] >= level.gapAny && times[i] - s.time >= level.gapAny);
-      // A stretch with nothing audible in it (a silence, or one long sound) stays empty; later ones do not.
-      const i = times.findIndex((t, j) => j && t - times[j - 1] > limit && between(j).length);
-      if (i < 0) break;
-      const middle = (times[i - 1] + times[i]) / 2;
-      const options = between(i);
-      const rank = (s: Slot) => (grid ? layer(s.tick) : 0);
-      options.sort((a, b) => rank(a) - rank(b) || Math.abs(a.time - middle) - Math.abs(b.time - middle) || a.time - b.time);
-      chosen.push(options[0]);
-      chosen.sort((a, b) => a.time - b.time);
-    }
-    result.push(...chosen.map((s) => select(s, null)));
-  });
-  return result;
+  if (amount === -2) return chosen;
+  if (level.adds === 'attacks') return strike(slots, driving ? faint : [], chosen, fits, most);
+  // On top: places in the bar, each taken in every bar or not at all, the Lead's strongest first.
+  const places = new Map<number, Slot[]>();
+  // Half way between the Pulse, or where swing puts it.
+  const halfway = step === BEAT / 3 && spacing === BEAT ? step : spacing / 2;
+  for (const s of slots) {
+    const at = mod(s.tick, BAR);
+    if (at % spacing === 0 || (level.adds === 'half' && amount <= 0 && at % halfway !== 0)) continue;
+    if (!places.has(at)) places.set(at, []);
+    places.get(at)!.push(s);
+  }
+  const bars = new Set(slots.map((s) => Math.floor(s.tick / BAR))).size;
+  const led = (group: Slot[]) => group.filter((s) => s.part).length;
+  const ranked = [...places]
+    // Where the music drives any sound will do; elsewhere only the Lead is added.
+    .filter(([, group]) => 2 * (driving ? group.length : led(group)) >= bars)
+    .sort(([a, x], [b, y]) => led(y) - led(x) || layer(a) - layer(b) || y.length - x.length || a - b);
+  for (const [, group] of ranked) {
+    const room = group.filter((s) => !chosen.includes(s) && fits(s));
+    // A place is not left out in single bars, unless the melody is already in the way.
+    if (follow === 'rhythm' && room.length + group.filter((s) => chosen.includes(s)).length < group.length) continue;
+    if (chosen.length + room.length <= most * 1.05) chosen.push(...room);
+  }
+  return chosen;
+}
+
+/**
+ * Adds every attack that the thumbs can manage, coarsest places first. Anything finer than a half Beat is
+ * taken only as a pattern: a place of the bar that is struck in half the bars or more. Weak attacks count
+ * where three bars in four have one at that place.
+ */
+function strike(slots: Slot[], faint: Slot[], chosen: Slot[], fits: (s: Slot) => boolean, most: number): Slot[] {
+  const places = new Map<number, Slot[]>();
+  for (const s of slots) {
+    if (s.filler) continue;
+    const at = mod(s.tick, BAR);
+    if (!places.has(at)) places.set(at, []);
+    places.get(at)!.push(s);
+  }
+  const bars = new Set(slots.map((s) => Math.floor(s.tick / BAR))).size;
+  const ranked = [...places]
+    .filter(([at, group]) => at % (BEAT / 2) === 0 || 2 * group.length >= bars)
+    .sort(([a, x], [b, y]) => layer(a) - layer(b) || y.length - x.length || a - b);
+  for (const [, group] of ranked) {
+    const room = group.filter((s) => !chosen.includes(s) && fits(s));
+    if (chosen.length + room.length <= most * 1.05) chosen.push(...room);
+  }
+  const weak = new Map<number, Slot[]>();
+  for (const s of faint) {
+    const at = mod(s.tick, BAR);
+    if (!weak.has(at)) weak.set(at, []);
+    weak.get(at)!.push(s);
+  }
+  for (const [at, group] of [...weak].sort(([a, x], [b, y]) => y.length - x.length || layer(a) - layer(b) || a - b)) {
+    if (4 * (group.length + (places.get(at)?.length ?? 0)) < 3 * bars) continue;
+    // A filler Note there already stands for this attack.
+    const room = group.filter((s) => !chosen.some((c) => c.tick === s.tick) && fits(s));
+    if (chosen.length + room.length <= most * 1.05) chosen.push(...room);
+  }
+  return chosen;
+}
+
+/** A second Note on the first Beat of the bar, and on other Beats with a snare, where most bars strike them. */
+function addDoubles(section: Selected[], share: number) {
+  let left = Math.floor(section.length * share);
+  const bars = new Set(section.map((s) => Math.floor(s.tick / BAR))).size;
+  // A Note with another right beside it leaves no thumb free for a second one.
+  const room = (s: Selected, i: number) => [section[i - 1], section[i + 1]].every((o) => !o || Math.abs(o.time - s.time) >= CHART.thumbGap + 0.01);
+  for (const at of [0, BEAT, 3 * BEAT, 2 * BEAT]) {
+    const accents = section.filter((s, i) => mod(s.tick, BAR) === at && (at === 0 || s.onset.noise >= PARTS.noise.floor) && room(s, i));
+    if (2 * accents.length < bars || accents.length > left) continue;
+    for (const s of accents) s.chord = true;
+    left -= accents.length;
+  }
+}
+
+/** Without a Beat grid there is no Pulse: the attacks that stand out, thinned to a playable spacing. */
+function spaceOut(analysis: Analysis, level: Level): Selected[] {
+  const parts = membership(analysis.onsets);
+  const apart = Math.max(level.gapAny, level.pulse * 0.75);
+  const kept: Selected[] = [];
+  for (const onset of analysis.onsets) {
+    if (onset.time < CHART.leadIn || !parts.standsOut(onset) || (kept.length && onset.time - kept[kept.length - 1].time < apart)) continue;
+    kept.push({ time: onset.time, onset, tick: NaN, part: parts.has(onset, 'melody') ? 'melody' : null, duration: 0, chord: false });
+  }
+  return kept;
 }
 
 /**
@@ -354,36 +490,33 @@ function retime(notes: Selected[], level: Level, duration: number): Selected[] {
   const result: Selected[] = [];
   let last = -Infinity;
   for (const note of notes) {
-    const wanted = Math.abs(note.time - note.onset.time) > CHART.timeTolerance ? note.onset.time : note.time;
-    // Beats a hair closer than the gap on the grid stay the gap apart.
+    const sound = note.onset.contrast ? note.onset.time : note.time;
+    const wanted = Math.abs(note.time - sound) > CHART.timeTolerance ? sound : note.time;
+    // Positions a hair closer than the gap stay the gap apart.
     const time = Math.max(wanted, CHART.leadIn, last + level.gapAny + 1e-9);
-    if (time - note.onset.time > CHART.snapTolerance || time >= duration - 0.05) continue;
+    if (time - sound > CHART.snapTolerance || time >= duration - 0.05) continue;
     result.push({ ...note, time });
     last = time;
   }
   return result;
 }
 
-/** Turns the longest-ringing Notes into Holds. When in doubt a Note stays a Tap. */
+/** Turns the longest-ringing melody Notes into Holds. When in doubt a Note stays a Tap. */
 function addHolds(selected: Selected[], grid: Grid | null, level: Level, duration: number): Selected[] {
   const beat = grid ? grid.beat : 0.5;
   const minimum = Math.max(CHART.minHoldSeconds, level.holdMinBeats * beat);
-  const release = Math.max(level.gapAny, beat / 2);
+  const release = Math.max(level.gapAny, beat / 2 - 0.03);
   const ringing = selected
-    .map((c, i) => ({ c, i }))
-    .filter(({ c }) => c.part === 'melody' && c.onset.sustain >= minimum)
-    .sort((a, b) => Number(b.c.mustHold) - Number(a.c.mustHold) || b.c.onset.sustain - a.c.onset.sustain || a.i - b.i);
+    .filter((c) => c.part === 'melody' && c.onset.sustain >= minimum)
+    .sort((a, b) => b.onset.sustain - a.onset.sustain || a.time - b.time);
   let remaining = Math.max(1, Math.floor(selected.length * level.holdShare));
-  for (const { c, i } of ringing) {
-    if (remaining <= 0 && !c.mustHold) break;
+  for (const c of ringing) {
+    if (remaining <= 0) break;
     let end = Math.min(duration, c.time + Math.min(c.onset.sustain, CHART.maxHoldSeconds));
-    for (let j = i + 1; j < selected.length && selected[j].time < end + release; j++) {
-      const other = selected[j];
-      // Easy never asks for a Tap during a Hold; no Difficulty asks for a second Hold.
-      if (!level.tapsDuringHold || other.duration) end = Math.min(end, other.time - release);
-    }
+    // Taps go on under a Hold, but there is never a second Hold.
+    for (const other of selected) if (other.duration && other.time > c.time) end = Math.min(end, other.time - release);
     if (grid) end = floorToGrid(grid, end);
-    const overlapsEarlier = selected.slice(0, i).some((o) => o.duration && o.time + o.duration + release > c.time + 0.02);
+    const overlapsEarlier = selected.some((o) => o.duration && o.time < c.time && o.time + o.duration + release > c.time + 0.02);
     if (end - c.time < minimum - 0.02 || overlapsEarlier) continue;
     c.duration = end - c.time;
     remaining--;
@@ -405,63 +538,55 @@ const RIGHT = 1;
 /** What the ear follows up and down: the note of a melody, the brightness of anything else. In octaves. */
 const height = ({ part, onset }: Selected) => (part === 'melody' ? onset.pitch : 5 * onset.brightness);
 
-/** A semitone, with a little slack. */
-const STEP = 1 / 14;
-
-/** Strings follow the Lead: up moves right, down moves left, a repeat stays close. */
+/**
+ * In a fast passage the thumbs alternate, each staying near its place: the left on `centre`, the right two
+ * Strings above, and `centre` follows the Lead's pitch a step at a time. Slower Notes take the String of their pitch.
+ */
 function assignStrings(selected: Selected[], level: Level): Note[] {
   const notes: Note[] = [];
   const lastOn = Array<number>(STRINGS).fill(-Infinity);
   const counts = Array<number>(STRINGS).fill(0);
   const thumbs = [
-    { time: -Infinity, string: 0 },
-    { time: -Infinity, string: 4 },
+    { time: -Infinity, string: 1 },
+    { time: -Infinity, string: 3 },
   ];
   let hold: { until: number; thumb: number; string: number } | null = null;
-  let previous = { time: -Infinity, string: 2, thumb: RIGHT, height: 0, repeats: 0 };
   let released = -Infinity;
-  const bars = new Map<string, number[]>();
-  let reuse: number[] | undefined;
-  let bar = NaN;
-  let barNotes: number[] = [];
-  let barKey = '';
+  let previous = { time: -Infinity, thumb: RIGHT, string: 2, repeats: 0 };
+  let centre = 1;
+  let low = 0;
+  let high = 0;
 
   selected.forEach((c, index) => {
-    // A bar with the same rhythm and contour as an earlier one gets the same Strings.
-    if (!Number.isNaN(c.tick) && Math.floor(c.tick / BAR) !== bar) {
-      if (barKey) bars.set(barKey, barNotes);
-      bar = Math.floor(c.tick / BAR);
-      const members = selected.slice(index, index + BAR).filter((o) => Math.floor(o.tick / BAR) === bar);
-      barKey = members.map((o, i) => `${mod(o.tick, BAR)}:${i ? Math.sign(Math.round((height(o) - height(members[i - 1])) / STEP / 2)) : 0}`).join();
-      reuse = bars.get(barKey);
-      barNotes = [];
-    }
     if (hold && c.time >= hold.until) {
       released = hold.until;
       hold = null;
     }
+    // The range of pitch around here, over Notes of the same kind.
+    while (selected[low].time < c.time - 4) low++;
+    while (high + 1 < selected.length && selected[high + 1].time < c.time + 4) high++;
+    const around = selected.slice(low, high + 1).filter((o) => (o.part === 'melody') === (c.part === 'melody')).map(height);
+    const below = around.filter((h) => h < height(c) - 1 / 14).length;
+    const above = around.filter((h) => h > height(c) + 1 / 14).length;
+    const rank = below + above ? below / (below + above) : 0.5;
+    // Only the Lead steers a fast run; without one it drifts from bar to bar.
+    const goal = c.part ? Math.round(rank * 2) : mod(Math.floor(c.tick / BAR) || 0, 3);
+    centre += Math.sign(goal - centre);
 
-    const around = selected.slice(Math.max(0, index - 24), index + 24).filter((o) => Math.abs(o.time - c.time) < 4).map(height);
-    const range = Math.max(...around) - Math.min(...around);
-    const rank = range > STEP ? around.filter((h) => h < height(c) - STEP).length / Math.max(1, around.length - 1) : 0.5;
-    let target = Math.round(Math.min(1, rank * 1.2) * (STRINGS - 1));
-    const change = index ? height(c) - previous.height : 0;
-    if (change > STEP) target = Math.max(target, Math.min(STRINGS - 1, previous.string + 1));
-    else if (change < -STEP) target = Math.min(target, Math.max(0, previous.string - 1));
-    else if (index) target = previous.string;
-
-    const remembered = reuse?.[barNotes.length];
+    const fast = c.time - previous.time < CHART.fastGap;
     let best: { string: number; thumb: number; cost: number } | null = null;
     for (let string = 0; string < STRINGS; string++) {
       for (const thumb of [LEFT, RIGHT]) {
         if (thumb === LEFT ? string > 2 : string < 2) continue;
         if (hold && (thumb === hold.thumb || string === hold.string)) continue;
         if (c.time - lastOn[string] < level.gapSame - 1e-9) continue;
-        let cost = Math.abs(string - target) + (6 * Math.max(0, counts[string] - notes.length / STRINGS)) / Math.max(4, notes.length / STRINGS);
-        if (string === previous.string && previous.repeats >= 2) cost += 5;
-        if (c.time - thumbs[thumb].time < CHART.fastGap && Math.abs(string - thumbs[thumb].string) > 1) cost += 10;
-        if (c.time - previous.time < CHART.fastGap && thumb === previous.thumb) cost += 1.5;
-        if (string === remembered) cost -= 3;
+        // No thumb presses twice in a moment, so a run is always shared between the two.
+        if (c.time - thumbs[thumb].time < CHART.thumbGap) continue;
+        const want = fast ? centre + 2 * thumb : c.part ? rank * (STRINGS - 1) : centre + 2 * thumb;
+        let cost = Math.abs(string - want) + (4 * Math.max(0, counts[string] - notes.length / STRINGS)) / Math.max(4, notes.length / STRINGS);
+        if (c.time - thumbs[thumb].time < 2 * CHART.fastGap && Math.abs(string - thumbs[thumb].string) > 1) cost += 10;
+        if (thumb === previous.thumb) cost += fast ? 6 : 0.5;
+        if (string === previous.string && previous.repeats >= 2) cost += 4;
         if (!best || cost < best.cost) best = { string, thumb, cost };
       }
     }
@@ -475,14 +600,15 @@ function assignStrings(selected: Selected[], level: Level): Note[] {
       thumbs[t] = { time: c.time + duration, string: s };
     };
     put(string, thumb, c.duration);
-    barNotes.push(string);
     if (c.duration) hold = { until: c.time + c.duration, thumb, string };
-    if (c.chord && !hold && c.time - released >= level.gapAny) {
+    // Two presses at once only with both thumbs free, and not in the middle of a run.
+    const next = selected[index + 1];
+    if (c.chord && !hold && c.time - released >= CHART.thumbGap && (!next || next.time - c.time >= CHART.thumbGap)) {
       const other = thumb === LEFT ? RIGHT : LEFT;
       const options = (other === RIGHT ? [3, 4] : [1, 0]).filter((s) => s !== string && c.time - lastOn[s] >= level.gapSame - 1e-9);
-      if (options.length) put(options.sort((a, b) => counts[a] - counts[b])[0], other, 0);
+      if (options.length && c.time - thumbs[other].time >= CHART.thumbGap) put(options.sort((a, b) => counts[a] - counts[b])[0], other, 0);
     }
-    previous = { time: c.time, string, thumb, height: height(c), repeats: string === previous.string ? previous.repeats + 1 : 1 };
+    previous = { time: c.time, thumb, string, repeats: string === previous.string ? previous.repeats + 1 : 1 };
   });
   return notes;
 }

@@ -1,10 +1,11 @@
 import './style.css';
-import { CHART, makeChart, scaleTempo, shiftBeats, type Analysis, type Difficulty, type Note } from './analysis';
+import { CHART, makeChart, scaleTempo, sectionsOf, shiftBeats, type Analysis, type Difficulty, type Follow, type Note } from './analysis';
 import { DEMO_RATE, demoTrack } from './demo';
 import { createCalibration, lateness } from './calibration';
 import { createHighway } from './highway';
 import { createPlay } from './play';
 import { Player, type ClickKind } from './player';
+import { loadChartSettings, saveChartSettings } from './settings';
 import { loadOffset, saveOffset, suggestion, summarise } from './timing';
 import type { WorkerReply, WorkerRequest } from './worker';
 // Inlined as a blob, so that it also starts where the page has an opaque origin.
@@ -33,6 +34,8 @@ const play = createPlay(canvas, $('score'), highway, player, () => notes, showSu
 let original: Analysis | null = null;
 let analysis: Analysis | null = null;
 let notes: Note[] = [];
+/** Where the melody is to be followed but there is none. */
+let withoutMelody: { from: number; to: number }[] = [];
 let tempoFactor = 1;
 let shifted = false;
 let seeking = false;
@@ -50,10 +53,15 @@ function say(text: string, error = false) {
 
 const difficulty = () => document.querySelector<HTMLInputElement>('input[name="difficulty"]:checked')!.value as Difficulty;
 
+const follow = () => document.querySelector<HTMLInputElement>('input[name="follow"]:checked')!.value as Follow;
+const amountSlider = $<HTMLInputElement>('amount');
+const chartOptions = () => ({ follow: follow(), amount: Number(amountSlider.value) });
+
 /** Regenerates the Chart and everything that depends on it; playback carries on. */
 function refresh() {
   if (!analysis) return;
-  notes = makeChart(analysis, difficulty());
+  notes = makeChart(analysis, difficulty(), chartOptions());
+  withoutMelody = follow() === 'melody' ? sectionsOf(analysis).filter((s) => !s.melody) : [];
   play.restart(player.heardPosition());
   // One click for a chord.
   player.setClicks('note', [...new Set(notes.map((n) => n.time))]);
@@ -276,6 +284,15 @@ document.addEventListener('visibilitychange', () => {
   play.drop();
 });
 $('difficulty').addEventListener('change', refresh);
+const saved = loadChartSettings();
+document.querySelector<HTMLInputElement>(`input[name="follow"][value="${saved.follow}"]`)!.checked = true;
+amountSlider.value = String(saved.amount);
+const changeChart = () => {
+  saveChartSettings(chartOptions());
+  refresh();
+};
+$('follow').addEventListener('change', changeChart);
+amountSlider.addEventListener('change', changeChart);
 const scaleBy = (step: 0.5 | 2) => {
   tempoFactor *= step;
   correct();
@@ -330,6 +347,7 @@ function frame(stamp: number) {
   const place = seeking ? Number(seekBar.value) : Math.max(0, Math.min(shown, player.duration));
   if (!seeking) seekBar.value = String(place);
   $('time').textContent = `${clock(place)} / ${clock(player.duration)}`;
+  $('fallback').hidden = !withoutMelody.some((s) => place >= s.from && place < s.to);
   highway.draw(seeking ? place : shown, notes, analysis?.beats ?? [], view);
   requestAnimationFrame(frame);
 }

@@ -8,10 +8,8 @@ import type { Onset } from './types';
  */
 export type Part = 'melody' | 'rhythm' | 'hats';
 
-/** Whether a sound belongs to a Part: clearly, or only faintly enough to complete a repeated pattern. */
 export interface Membership {
   has(onset: Onset, part: Part): boolean;
-  faintly(onset: Onset, part: Part): boolean;
   /** A burst across the spectrum that does not ring on: its random peaks can pass for pitch. */
   snare(onset: Onset): boolean;
   /** An attack that is a sound of its own rather than a ripple in noise. */
@@ -48,13 +46,13 @@ export function membership(onsets: Onset[]): Membership {
   const loud = PARTS.loudShare * quantile(onsets.map((o) => o.strength), 0.9);
   const standsOut = (o: Onset) => o.contrast >= PARTS.contrast || (o.contrast >= PARTS.loudContrast && o.strength >= loud);
   const hat = (o: Onset) => o.noise >= noise && o.width < PARTS.snareWidth && o.thump < thump && o.tone < PARTS.tone.floor;
-  const test = (o: Onset, part: Part, ease: number) => {
+  const has = (o: Onset, part: Part) => {
     if (!standsOut(o)) return false;
-    if (part === 'melody') return o.tone >= ease * toneAt(o.time);
+    if (part === 'melody') return o.tone >= toneAt(o.time);
     return (part === 'hats') === hat(o);
   };
   const snare = (o: Onset) => o.noise >= noise && o.width >= PARTS.snareWidth && o.sustain < PARTS.rings;
-  return { has: (o, part) => test(o, part, 1), faintly: (o, part) => test(o, part, 0.5), snare, standsOut };
+  return { has, snare, standsOut };
 }
 
 /**

@@ -28,14 +28,13 @@ export function novelty(s: Spectrum): { envelope: Float32Array; median: Float32A
   return { envelope, median };
 }
 
-/** `sensitivity` below 1 lowers the threshold, to find fainter attacks. */
-export function pickOnsets(s: Spectrum, envelope: Float32Array, median: Float32Array, sensitivity = 1): Onset[] {
+export function pickOnsets(s: Spectrum, envelope: Float32Array, median: Float32Array): Onset[] {
   const { flux } = s;
   const neighbourhood = Math.max(1, Math.round(ANALYSIS.minOnsetGap / s.hopSeconds));
   const local = Math.round(ANALYSIS.localSeconds / s.hopSeconds);
   const peaks: number[] = [];
   for (let n = 0; n < s.frames; n++) {
-    if (flux[n] < median[n] * (1 + (ANALYSIS.thresholdRatio - 1) * sensitivity) + ANALYSIS.thresholdFloor * sensitivity) continue;
+    if (flux[n] < median[n] * ANALYSIS.thresholdRatio + ANALYSIS.thresholdFloor) continue;
     let isPeak = true;
     for (let d = 1; d <= neighbourhood && isPeak; d++) {
       if (n - d >= 0 && flux[n - d] >= flux[n]) isPeak = false;

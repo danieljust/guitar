@@ -30,8 +30,15 @@ export interface Analysis {
   tempo: number;
   beatConfidence: number;
   onsets: Onset[];
-  /** Attacks too faint to be Onsets, used to keep a Chart going where nothing louder sounds. */
-  weak: Onset[];
+  /** How much the level rose, frame by frame, against the Track's average; `riseHop` seconds a frame. */
+  rise: Float32Array;
+  riseHop: number;
+  /** How much sounds in each of the same frames, relative only within the Track. */
+  sound: Float32Array;
+  /** For the same frames, near 1 where what sounds is noise and near 0 where it is notes or chords. */
+  flatness: Float32Array;
+  /** RMS of each second of the Track in dBFS. */
+  levels: number[];
   /** RMS of the whole Track in dBFS. */
   loudness: number;
 }
@@ -41,4 +48,13 @@ export interface Note {
   string: number;
   /** 0 for a Tap, otherwise the length of the Hold in seconds. */
   duration: number;
+}
+
+/** What the Chart is built on: the steady Pulse, or the melody played whole. */
+export type Follow = 'rhythm' | 'melody';
+
+export interface ChartOptions {
+  follow?: Follow;
+  /** "Amount of Notes", -2 to 2. */
+  amount?: number;
 }

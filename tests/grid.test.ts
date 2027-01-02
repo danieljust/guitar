@@ -101,9 +101,10 @@ it.each([100, 120])('keeps the Beats under loud swung off-beats at %i BPM', (bpm
   const { mix, beats, between } = backbeat(bpm, 2 / 3, (m, t) => m.tone(t, 220, 0.15, 0.9));
   const analysis = analyse(mix.data, mix.rate);
   expect(match(analysis.beats, beats, 0.035).recall).toBeGreaterThan(0.9);
-  for (const difficulty of ['normal', 'hard'] as const) {
-    const times = makeChart(analysis, difficulty).map((n) => n.time);
-    expect(match(times, between, 0.05).recall, difficulty).toBeGreaterThan(0.9);
+  // Normal with the Pulse first has room for three of the four off-beats of a bar; the melody is played whole.
+  for (const [difficulty, follow, least] of [['normal', 'rhythm', 0.7], ['normal', 'melody', 0.9], ['hard', 'rhythm', 0.9]] as const) {
+    const times = makeChart(analysis, difficulty, { follow }).map((n) => n.time);
+    expect(match(times, between, 0.05).recall, `${difficulty} ${follow}`).toBeGreaterThan(least);
   }
 });
 

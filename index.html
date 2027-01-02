@@ -21,6 +21,7 @@
       <progress id="progress" max="1" value="0" hidden aria-label="Analysis progress"></progress>
       <div class="stage">
         <canvas id="highway" aria-label="Five Strings with falling Notes. Play with touch or the keys D F G J K."></canvas>
+        <p id="fallback" role="status" hidden>No clear melody here: following the rhythm</p>
         <output id="score" hidden><b>0</b><small>Combo</small><span></span></output>
         <div id="suggestion" role="status" hidden><span></span><button id="fix" type="button">Fix timing</button></div>
         <div id="calibration" role="dialog" aria-label="Set timing" tabindex="-1" hidden>
@@ -57,6 +58,16 @@
     </main>
     <details id="tuning">
       <summary>Tuning</summary>
+      <div class="row">
+        <fieldset id="follow">
+          <legend>Follow</legend>
+          <label><input type="radio" name="follow" value="rhythm" checked />Rhythm</label>
+          <label><input type="radio" name="follow" value="melody" />Melody</label>
+        </fieldset>
+      </div>
+      <div class="row">
+        <label class="volume">Amount of Notes<input id="amount" type="range" min="-2" max="2" step="1" value="0" /></label>
+      </div>
       <div class="row timing">
         <button id="calibrate" type="button">Set timing</button>
         <button id="earlier" type="button" aria-label="Timing 10 ms earlier">&minus;</button>

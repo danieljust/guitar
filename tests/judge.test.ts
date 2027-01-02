@@ -100,7 +100,11 @@ it('leaves Notes before a seek alone', () => {
 it('judges the new Chart from where the Difficulty was changed', () => {
   const analysis: Analysis = {
     duration: 40,
-    weak: [],
+    rise: new Float32Array(0),
+  flatness: new Float32Array(0),
+    riseHop: 1,
+    sound: new Float32Array(0),
+    levels: [],
     onsets: Array.from({ length: 300 }, (_, i) => ({ time: 2 + i / 8, strength: 1, contrast: 100, brightness: (i % 5) / 4, sustain: 0, low: 0.2, thump: 1, noise: 0, width: 0, tone: 0, pitch: 0 })),
     beats: Array.from({ length: 80 }, (_, i) => i / 2),
     tempo: 120,
