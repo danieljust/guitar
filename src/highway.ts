@@ -1,9 +1,9 @@
 import type { Note } from './analysis';
 import type { Outcome } from './judge';
+import { STRING_COLOURS } from './strings';
 
 const LOOKAHEAD = 1.8;
 const CREAM = '#fbeccb';
-const TURQUOISE = '#3fd8cb';
 /** Room below the Strike line, for thumbs. */
 const BELOW = 48;
 /** Presses this far above the Strike line, and anywhere below it, count. */
@@ -95,7 +95,7 @@ export function createHighway(canvas: HTMLCanvasElement) {
         }
       }
       const lit = Math.max(left(age, RINGING), view.held[string] ? 0.7 : 0);
-      context.strokeStyle = CREAM;
+      context.strokeStyle = STRING_COLOURS[string];
       if (size) {
         // Both extremes, faintly: what the eye sees of a fast String.
         context.globalAlpha = 0.25;
@@ -103,7 +103,7 @@ export function createHighway(canvas: HTMLCanvasElement) {
         line(string, size);
         line(string, -size);
       }
-      context.globalAlpha = 0.3 + 0.7 * lit;
+      context.globalAlpha = 0.55 + 0.45 * lit;
       context.lineWidth = 2 + 2 * lit;
       bend[string] = size * Math.cos(phase * 0.09);
       line(string, bend[string]);
@@ -124,11 +124,11 @@ export function createHighway(canvas: HTMLCanvasElement) {
       context.fill();
       const press = view.pressed[string] ? 1 : left(clock - tapped[string], 120);
       if (view.held[string]) {
-        context.fillStyle = TURQUOISE;
+        context.fillStyle = STRING_COLOURS[string];
         context.fill();
       } else if (press) {
-        context.fillStyle = CREAM;
-        context.globalAlpha = 0.2 * press;
+        context.fillStyle = STRING_COLOURS[string];
+        context.globalAlpha = 0.45 * press;
         context.fill();
       }
       if (flash) {
@@ -139,8 +139,8 @@ export function createHighway(canvas: HTMLCanvasElement) {
         pill(centre, strike, w, h);
         context.fill();
       }
-      context.globalAlpha = view.held[string] || flash ? 1 : 0.6;
-      context.strokeStyle = view.held[string] ? '#fff' : CREAM;
+      context.globalAlpha = view.held[string] || flash ? 1 : 0.85;
+      context.strokeStyle = view.held[string] ? '#fff' : STRING_COLOURS[string];
       context.lineWidth = 2;
       // Inset by half the line, so that the target measures exactly w by h.
       pill(centre, strike, w - 2, h - 2);
@@ -158,7 +158,7 @@ export function createHighway(canvas: HTMLCanvasElement) {
       const centre = x(string);
       const ring = left(age, RING);
       const grow = 1 - ring * ring;
-      context.strokeStyle = '#fff';
+      context.strokeStyle = STRING_COLOURS[string];
       context.globalAlpha = ring;
       context.lineWidth = 1 + 5 * ring;
       pill(centre, strike, noteWidth * TARGET_SCALE + 50 * grow, NOTE_HEIGHT * TARGET_SCALE + 50 * grow);
@@ -171,7 +171,7 @@ export function createHighway(canvas: HTMLCanvasElement) {
       for (let spark = 0; spark < 9; spark++) {
         const angle = Math.PI * (0.9 + (spark * 1.2) / 8);
         const size = (spark % 2 ? 8 : 13) * (0.4 + 0.6 * burst);
-        context.fillStyle = spark % 2 ? TURQUOISE : '#fff';
+        context.fillStyle = spark % 2 ? STRING_COLOURS[string] : '#fff';
         context.fillRect(centre + Math.cos(angle) * far - size / 2, strike + Math.sin(angle) * far - size / 2, size, size);
       }
     }
@@ -186,6 +186,7 @@ export function createHighway(canvas: HTMLCanvasElement) {
       const outcome = view.outcomes.get(note);
       if (outcome === 'done') continue;
       const centre = x(note.string);
+      const colour = STRING_COLOURS[note.string];
       const passed = Math.max(0, now - end);
       const faded = outcome === 'missed' || outcome === 'dropped' ? 0.35 : 1;
       context.globalAlpha = faded * left(passed, FADE);
@@ -195,20 +196,29 @@ export function createHighway(canvas: HTMLCanvasElement) {
         const bottom = hit ? strike : y(note.time);
         if (outcome === 'held') {
           // Shakes along with its String.
-          context.strokeStyle = TURQUOISE;
+          context.strokeStyle = colour;
           context.lineWidth = noteWidth * 0.3;
           if (bottom > y(end)) line(note.string, bend[note.string], Math.max(0, y(end)), bottom);
           continue;
         }
-        context.fillStyle = TURQUOISE;
+        context.fillStyle = colour;
         context.globalAlpha *= 0.75;
         context.fillRect(centre - noteWidth * 0.18, y(end), noteWidth * 0.36, Math.max(0, bottom - y(end)));
         if (hit) continue;
         context.globalAlpha = faded * left(passed, FADE);
       }
-      context.fillStyle = note.duration ? TURQUOISE : CREAM;
+      context.fillStyle = colour;
       pill(centre, y(note.time), noteWidth, NOTE_HEIGHT);
       context.fill();
+      // A dark edge against the String and the background; a dark bar marks a Hold.
+      context.strokeStyle = '#000';
+      context.lineWidth = 2;
+      context.stroke();
+      if (note.duration) {
+        context.fillStyle = '#11131f';
+        pill(centre, y(note.time), noteWidth * 0.45, NOTE_HEIGHT * 0.26);
+        context.fill();
+      }
     }
     context.globalAlpha = 1;
   }

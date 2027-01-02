@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import type { Note } from '../../src/analysis';
 import type { Outcome } from '../../src/judge';
+import { STRING_COLOURS } from '../../src/strings';
 import { createPost } from './post';
 import { floorTextures, metalTextures } from './textures';
 
@@ -276,7 +277,7 @@ export function createScene(canvas: HTMLCanvasElement) {
     }),
   );
 
-  // Notes: a dark edge, then the face. White for a Tap, lime for a Hold, on every palette.
+  // Notes: a dark edge, then the face in its String's colour. A Hold also has a dark bar and a tail.
   const noteEdge = flat(0x020308, { transparent: true, depthTest: false });
   const pool = Array.from({ length: 48 }, () => {
     const group = new THREE.Group();
@@ -325,7 +326,8 @@ export function createScene(canvas: HTMLCanvasElement) {
     world.background = new THREE.Color(p.sky);
     // Far things fade into the sky.
     world.fog = new THREE.Fog(p.sky, -farZ * 0.94, -farZ * 1.4);
-    for (const s of strings) s.uniforms.uColor.value.setHex(p.string);
+    strings.forEach((s, i) => s.uniforms.uColor.value.set(STRING_COLOURS[i]));
+    targets.forEach((t, i) => (t.rim.material as THREE.MeshBasicMaterial).color.set(STRING_COLOURS[i]));
     beams.forEach((b, i) => b.uniforms.uColor.value.setHex(i % 4 < 2 ? p.light : p.accent));
     lamps[0].color.setHex(p.light);
     lamps[1].color.setHex(p.accent);
@@ -490,7 +492,6 @@ export function createScene(canvas: HTMLCanvasElement) {
     const still = reduced.matches;
     const length = strikeZ - farZ;
     const z = (time: number) => strikeZ - ((time - now) / LOOKAHEAD) * length;
-    const p = PALETTES[palette];
 
     for (let i = 0; i < 5; i++) {
       const age = (clock - struck[i]) / 1000;
@@ -503,21 +504,21 @@ export function createScene(canvas: HTMLCanvasElement) {
       }
       // Cylinder geometry is scaled along z only, so x is still in world units.
       u.uBend.value = bend;
-      u.uPower.value = 0.55 + (still ? 1.1 : 2.6) * flare * flare + (held[i] ? 1.6 : 0);
+      u.uPower.value = 0.75 + (still ? 1.1 : 2.6) * flare * flare + (held[i] ? 1.6 : 0);
 
       const t = targets[i];
       const flash = Math.max(0, 1 - age / 0.22);
       const press = pressed[i] ? 1 : Math.max(0, 1 - (clock - tapped[i]) / 120);
       const lit = t.lit.material as THREE.MeshBasicMaterial;
-      lit.color.setHex(held[i] ? 0xb6ff6e : 0xffffff);
+      lit.color.set(STRING_COLOURS[i]);
       lit.opacity = Math.max(flash * 0.9, held[i] ? 0.7 : 0.22 * press);
       t.lit.visible = lit.opacity > 0;
-      (t.rim.material as THREE.MeshBasicMaterial).color.setHex(held[i] ? 0xb6ff6e : 0xf4f6ff);
+      (t.rim.material as THREE.MeshBasicMaterial).color.set(held[i] ? '#ffffff' : STRING_COLOURS[i]);
       const ring = t.ring.material as THREE.MeshBasicMaterial;
       const r = still ? 0 : Math.max(0, 1 - age / 0.36);
       t.ring.visible = r > 0;
       ring.opacity = r;
-      ring.color.setHex(p.accent).lerp(colour.setHex(0xffffff), 0.5);
+      ring.color.set(STRING_COLOURS[i]).lerp(colour.setHex(0xffffff), 0.3);
       t.ring.scale.setScalar(1 + 0.7 * (1 - r * r));
 
       const burst = still ? 0 : Math.max(0, 1 - age / 0.28);
@@ -530,7 +531,7 @@ export function createScene(canvas: HTMLCanvasElement) {
         spark.scale.setScalar((k % 2 ? 0.08 : 0.13) * (0.4 + 0.6 * burst));
         spark.scale.z *= 1.7;
         const material = spark.material as THREE.MeshBasicMaterial;
-        material.color.setHex(k % 2 ? p.accent : 0xffffff);
+        material.color.set(k % 2 ? STRING_COLOURS[i] : '#ffffff');
         material.opacity = Math.min(1, 2 * burst);
       });
     }
@@ -547,14 +548,14 @@ export function createScene(canvas: HTMLCanvasElement) {
       const hit = outcome === 'held' || outcome === 'dropped';
       const head = hit ? strikeZ : z(note.time);
       const fade = (outcome === 'missed' || outcome === 'dropped' ? 0.35 : 1) * Math.max(0, 1 - Math.max(0, now - end) / 0.3) * Math.min(1, (LOOKAHEAD * 1.08 - (note.time - now)) / 0.15);
-      const tint = note.duration ? 0xb6ff6e : 0xffffff;
+      const tint = STRING_COLOURS[note.string];
       for (const mesh of [n.edge, n.face, n.mark]) {
         mesh.position.z = head;
         mesh.visible = !hit;
         (mesh.material as THREE.MeshBasicMaterial).opacity = fade;
       }
       n.mark.visible &&= note.duration > 0;
-      (n.face.material as THREE.MeshBasicMaterial).color.setHex(tint);
+      (n.face.material as THREE.MeshBasicMaterial).color.set(tint);
       n.tail.visible = n.tailEdge.visible = note.duration > 0;
       if (note.duration) {
         const top = Math.max(z(end), farZ - 1);
@@ -564,7 +565,7 @@ export function createScene(canvas: HTMLCanvasElement) {
         n.tail.scale.set(noteWidth * 0.34, 0.02, size);
         n.tailEdge.scale.set(noteWidth * 0.34 + 5 / spacing, 0.01, size);
         const material = n.tail.material as THREE.MeshBasicMaterial;
-        material.color.setHex(tint);
+        material.color.set(tint);
         material.opacity = fade * (outcome === 'held' ? 1 : 0.85);
         // A Hold being kept down shakes along with its String.
         if (outcome === 'held') n.group.position.x += strings[note.string].uniforms.uBend.value * 0.5;

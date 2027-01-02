@@ -37,6 +37,7 @@ Agreed with the owner on 2027-01-01. Terms are defined in [GLOSSARY.md](../GLOSS
 - Every Hit gets an immediate burst at the Strike line, plus a short phone vibration where the browser supports it.
 - Strike line targets are 30% larger than a Note.
 - One palette per Track. Tempo, loudness and Onset density combine into one "heat" value, from deep blue through violet to red-orange. The fingerprint shifts the shade. Blend between hand-picked palettes so Notes always stand out.
+- Each String has its own fixed neon colour (red, yellow, green, blue, pink), shared by its Notes and target. The Track's palette colours everything else.
 - The palette glows brighter as the Multiplier grows.
 
 ## Technology
