@@ -1,4 +1,4 @@
-# 06: Neon look (draft, not started)
+# 06: Neon look (demo done; built into the game by ticket 07)
 
 Starts after the owner is happy with how the Charts play (ticket 05).
 
