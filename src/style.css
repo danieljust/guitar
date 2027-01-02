@@ -21,6 +21,19 @@ main {
   padding: 4px 10px;
 }
 header, .row { display: flex; align-items: center; gap: 8px; }
+header { gap: 6px; }
+header > button, header > .button { min-width: 44px; padding: 0 8px; }
+header .title { min-width: 96px; }
+#menu-button { font-size: 20px; }
+#menu { position: absolute; z-index: 3; top: 52px; right: 10px; width: min(320px, calc(100% - 20px)); max-height: calc(100% - 60px); overflow-y: auto; padding: 10px; border: 1px solid var(--edge); border-radius: 12px; background: var(--ground); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6); }
+#menu[hidden], #menu [hidden], #design-note[hidden] { display: none; }
+#menu h2 { margin: 0; font-size: 16px; }
+#menu h3 { margin: 8px 0 4px; font-size: 12px; opacity: 0.75; }
+#menu fieldset { min-width: 0; }
+#menu fieldset.effects { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; border: 0; overflow: visible; }
+.effects .toggle { justify-content: flex-start; padding: 0 8px; }
+#menu-note { margin-top: 6px; color: #ffb4a8; font-size: 13px; }
+#design-note { position: absolute; z-index: 1; top: 112px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 12px); padding: 4px 10px; border-radius: 12px; background: rgba(30, 6, 14, 0.92); font-size: 13px; text-align: center; pointer-events: none; }
 .title { flex: 1; min-width: 0; }
 h1 { margin: 0; font-size: 20px; line-height: 1.2; }
 p { margin: 0; }
@@ -30,16 +43,15 @@ p { margin: 0; }
 #message.error { color: #ffb4a8; }
 progress { width: 100%; accent-color: var(--turquoise); }
 /* While playing along nothing near the thumbs can be hit by accident: only Pause is left, at the top. */
-.playing #demo, .playing .file, .playing #difficulty, .playing #modes, .playing #tuning:not([open]) { display: none; }
+.playing #demo, .playing .file, .playing #menu-button, .playing #menu, .playing #difficulty, .playing #modes, .playing #tuning:not([open]) { display: none; }
 .playing #start { position: absolute; top: 4px; right: 10px; }
 .playing .title { padding-right: 96px; min-height: 44px; }
 /* The Strings take every touch on them; the rest of the page scrolls as usual. */
 .stage { position: relative; flex: 1; min-height: 180px; }
-canvas {
+canvas { display: block; width: 100%; height: 100%; border-radius: 10px; }
+#highway {
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
   background: rgba(0, 0, 0, 0.25);
   border-radius: 10px;
   touch-action: none;

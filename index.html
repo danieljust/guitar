@@ -16,12 +16,51 @@
         </div>
         <button id="demo" type="button">Demo</button>
         <label class="button file">Choose a Track<input id="file" type="file" accept="audio/*" /></label>
+        <button id="menu-button" type="button" aria-label="Menu" aria-expanded="false" aria-controls="menu"><span aria-hidden="true">&#9776;</span></button>
+        <div id="menu" role="group" aria-label="Options" hidden>
+          <h2>Options</h2>
+          <h3 aria-hidden="true">Design</h3>
+          <fieldset>
+            <legend>Design</legend>
+            <label><input type="radio" name="design" value="classic" />Classic</label>
+            <label><input type="radio" name="design" value="modern" />Modern</label>
+          </fieldset>
+          <p id="menu-note" hidden></p>
+          <div id="modern">
+            <h3 aria-hidden="true">Effects</h3>
+            <fieldset class="effects">
+              <legend>Effects</legend>
+              <label class="toggle"><input type="checkbox" name="effect" value="pbr" />PBR floor and metal</label>
+              <label class="toggle"><input type="checkbox" name="effect" value="reflections" />Reflections</label>
+              <label class="toggle"><input type="checkbox" name="effect" value="bloom" />Bloom</label>
+              <label class="toggle"><input type="checkbox" name="effect" value="beams" />Light beams</label>
+              <label class="toggle"><input type="checkbox" name="effect" value="grade" />Colour grade</label>
+            </fieldset>
+            <h3 aria-hidden="true">Quality</h3>
+            <fieldset>
+              <legend>Quality</legend>
+              <label><input type="radio" name="quality" value="auto" />Auto</label>
+              <label><input type="radio" name="quality" value="Low" />Low</label>
+              <label><input type="radio" name="quality" value="Medium" />Medium</label>
+              <label><input type="radio" name="quality" value="High" />High</label>
+            </fieldset>
+            <h3 aria-hidden="true">Colours</h3>
+            <fieldset>
+              <legend>Colours</legend>
+              <label><input type="radio" name="palette" value="auto" />Auto</label>
+              <label><input type="radio" name="palette" value="blue" />Blue</label>
+              <label><input type="radio" name="palette" value="violet" />Violet</label>
+              <label><input type="radio" name="palette" value="red" />Red</label>
+            </fieldset>
+          </div>
+        </div>
       </header>
       <div id="message" role="status"></div>
       <progress id="progress" max="1" value="0" hidden aria-label="Analysis progress"></progress>
       <div class="stage">
-        <canvas id="highway" aria-label="Five Strings with falling Notes. Play with touch or the keys D F G J K."></canvas>
+        <div id="highway" role="img" aria-label="Five Strings with falling Notes. Play with touch or the keys D F G J K."></div>
         <p id="fallback" role="status" hidden>No clear melody here: following the rhythm</p>
+        <p id="design-note" role="status" hidden></p>
         <output id="score" hidden><b>0</b><small>Combo</small><span></span></output>
         <div id="suggestion" role="status" hidden><span></span><button id="fix" type="button">Fix timing</button></div>
         <div id="calibration" role="dialog" aria-label="Set timing" tabindex="-1" hidden>

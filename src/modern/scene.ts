@@ -1,5 +1,5 @@
 /**
- * The neon highway. A level camera looks down on a floor through a shifted lens, which makes the gentle
+ * Modern: the neon highway. A level camera looks down on a floor through a shifted lens, which makes the gentle
  * tilt exact in pixels: the Strike line sits where asked, Strings are a fifth of the width apart there,
  * and at the far end of the look-ahead they are still FAR times that.
  *
@@ -7,9 +7,10 @@
  * then Notes, targets and Hit effects on top, ungraded and without bloom so that they stay high-contrast.
  */
 import * as THREE from 'three';
-import type { Note } from '../../src/analysis';
-import type { Outcome } from '../../src/judge';
-import { STRING_COLOURS } from '../../src/strings';
+import type { Note } from '../analysis';
+import { BELOW, firstAt, notesBetween, stringUnder, type Highway, type View } from '../highway';
+import type { DesignSettings } from '../settings';
+import { STRING_COLOURS } from '../strings';
 import { createPost } from './post';
 import { floorTextures, metalTextures } from './textures';
 
@@ -20,39 +21,35 @@ const TARGET_SCALE = 1.3;
 const NOTE_HEIGHT = 22;
 const FLOOR = -0.28;
 
-export const PALETTES = {
-  'Calm blue': { string: 0x2f8cff, accent: 0x22e0ff, light: 0x2a62ff, sky: 0x040a1c, shadow: [0.0, 0.015, 0.05], tint: [0.94, 1.0, 1.08] },
-  Violet: { string: 0x9b45ff, accent: 0xff4fd8, light: 0x7a2cff, sky: 0x0d0520, shadow: [0.03, 0.0, 0.05], tint: [1.04, 0.96, 1.08] },
-  'Red-orange': { string: 0xff4a1c, accent: 0xffa21f, light: 0xff2a24, sky: 0x180506, shadow: [0.05, 0.008, 0.0], tint: [1.08, 0.98, 0.92] },
+const PALETTES = {
+  blue: { string: 0x2f8cff, accent: 0x22e0ff, light: 0x2a62ff, sky: 0x040a1c, shadow: [0.0, 0.015, 0.05], tint: [0.94, 1.0, 1.08] },
+  violet: { string: 0x9b45ff, accent: 0xff4fd8, light: 0x7a2cff, sky: 0x0d0520, shadow: [0.03, 0.0, 0.05], tint: [1.04, 0.96, 1.08] },
+  red: { string: 0xff4a1c, accent: 0xffa21f, light: 0xff2a24, sky: 0x180506, shadow: [0.05, 0.008, 0.0], tint: [1.08, 0.98, 0.92] },
 } as const;
 export type PaletteName = keyof typeof PALETTES;
+export type Effects = DesignSettings['effects'];
 
-export interface Effects {
-  pbr: boolean;
-  reflections: boolean;
-  bloom: boolean;
-  beams: boolean;
-  grade: boolean;
-}
-
-export const QUALITY = {
+const QUALITY = {
   Low: { ratio: 1, samples: 0, mirror: 0.2, levels: 3, first: 4, beams: 4 },
   Medium: { ratio: 1.5, samples: 0, mirror: 0.25, levels: 4, first: 2, beams: 8 },
   High: { ratio: 2, samples: 4, mirror: 0.33, levels: 5, first: 2, beams: 10 },
 } as const;
 export type QualityName = keyof typeof QUALITY;
 
-export interface Frame {
+interface Frame extends View {
   now: number;
   /** The page's clock, in milliseconds. */
   clock: number;
+  /** Seconds since the last frame. */
   dt: number;
   notes: Note[];
   beats: number[];
-  outcomes: ReadonlyMap<Note, Outcome>;
-  pressed: boolean[];
-  held: boolean[];
-  multiplier: number;
+}
+
+export interface Look {
+  effects: Effects;
+  quality: QualityName;
+  palette: PaletteName;
 }
 
 /** A pill (or rounded bar) lying flat on the floor, centred on the origin. */
@@ -180,9 +177,10 @@ function lookup(palette: (typeof PALETTES)[PaletteName]) {
   return map;
 }
 
-export function createScene(canvas: HTMLCanvasElement) {
+/** Throws where WebGL 2 cannot be had. `lost` is called if the context goes away later. */
+export function createModern(surface: HTMLElement, look: Look, lost: () => void) {
+  const canvas = document.createElement('canvas');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
-  renderer.info.autoReset = false;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   const post = createPost(renderer);
   const hdr = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float');
@@ -205,7 +203,7 @@ export function createScene(canvas: HTMLCanvasElement) {
   world.add(hemisphere, key, ...lamps);
 
   // Floor
-  const floorMaps = floorTextures();
+  let floorMaps: ReturnType<typeof floorTextures> | null = null;
   const mirrorUniforms = { tSharp: { value: post.black as THREE.Texture }, tSoft: { value: post.black as THREE.Texture }, uRes: { value: new THREE.Vector2(1, 1) }, uReflect: { value: 1 } };
   const withMirror = (material: THREE.Material, roughness: string, shift: string) => {
     material.onBeforeCompile = (shader) => {
@@ -221,33 +219,24 @@ export function createScene(canvas: HTMLCanvasElement) {
     };
     return material;
   };
-  const floorPbr = withMirror(
-    new THREE.MeshStandardMaterial({ ...floorMaps, metalness: 0.55, roughness: 1, envMapIntensity: 0.5, normalScale: new THREE.Vector2(0.45, 0.45) }),
-    'roughnessFactor',
-    'vec2(normal.x, normal.z) * 0.025',
-  );
   const floorPlain = withMirror(new THREE.MeshBasicMaterial({ color: 0x0b0d16 }), '0.35', 'vec2(0.0)');
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), floorPbr as THREE.Material);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), floorPlain);
   world.add(floor);
 
   // Metal frame: two rails, posts beside them and a bar under the Strike line.
-  const metalMaps = metalTextures();
-  const metal = new THREE.MeshStandardMaterial({ ...metalMaps, color: 0xaab0c4, metalness: 0.9, roughness: 1, envMapIntensity: 1.6 });
   const metalPlain = new THREE.MeshBasicMaterial({ color: 0x232838 });
   const unit = new THREE.BoxGeometry(1, 1, 1);
   const frame: THREE.Mesh[] = [];
-  const trims: THREE.Mesh[] = [];
   const trimMaterial = flat(0xffffff);
   const rails = [-1, 1].map((side) => {
-    const rail = new THREE.Mesh(unit.clone(), metal as THREE.Material);
+    const rail = new THREE.Mesh(unit.clone(), metalPlain as THREE.Material);
     const trim = new THREE.Mesh(unit, trimMaterial);
     standing.add(rail, trim);
     frame.push(rail);
-    trims.push(trim);
     return { rail, trim, side };
   });
   const posts = Array.from({ length: 8 }, (_, i) => {
-    const post_ = new THREE.Mesh(unit, metal as THREE.Material);
+    const post_ = new THREE.Mesh(unit, metalPlain as THREE.Material);
     const cap = new THREE.Mesh(unit, trimMaterial);
     standing.add(post_, cap);
     frame.push(post_);
@@ -343,7 +332,8 @@ export function createScene(canvas: HTMLCanvasElement) {
     const edge = new THREE.Mesh(undefined, noteEdge.clone());
     const face = new THREE.Mesh(undefined, flat(0xffffff, { transparent: true, depthTest: false }));
     const mark = new THREE.Mesh(undefined, flat(0x11131f, { transparent: true, depthTest: false }));
-    const tailEdge = new THREE.Mesh(unit, edge.material);
+    // A Hold's tail is a dark channel with bright sides, so that it does not pass for a brighter String.
+    const tailEdge = new THREE.Mesh(unit, flat(0xffffff, { transparent: true, depthTest: false }));
     const tail = new THREE.Mesh(unit, flat(0xffffff, { transparent: true, depthTest: false }));
     const aura = new THREE.Mesh(quad, halo());
     const tailAura = new THREE.Mesh(quad, halo());
@@ -363,9 +353,8 @@ export function createScene(canvas: HTMLCanvasElement) {
 
   const struck = [-1e9, -1e9, -1e9, -1e9, -1e9];
   const tapped = [-1e9, -1e9, -1e9, -1e9, -1e9];
-  let palette: PaletteName = 'Calm blue';
-  let effects: Effects = { pbr: true, reflections: true, bloom: true, beams: true, grade: true };
-  let quality: QualityName = 'High';
+  let { palette, quality } = look;
+  let effects = { ...look.effects };
   let width = 0;
   let height = 0;
   let focal = 1;
@@ -385,11 +374,13 @@ export function createScene(canvas: HTMLCanvasElement) {
 
   const colour = new THREE.Color();
 
+  /** Far things fade into the sky. */
+  const fog = () => (world.fog = new THREE.Fog(PALETTES[palette].sky, -farZ * 0.94, -farZ * 1.4));
+
   function paint() {
     const p = PALETTES[palette];
     world.background = new THREE.Color(p.sky);
-    // Far things fade into the sky.
-    world.fog = new THREE.Fog(p.sky, -farZ * 0.94, -farZ * 1.4);
+    fog();
     strings.forEach((s, i) => s.uniforms.uColor.value.set(STRING_COLOURS[i]));
     targets.forEach((t, i) => (t.rim.material as THREE.MeshBasicMaterial).color.set(STRING_COLOURS[i]));
     beams.forEach((b, i) => b.uniforms.uColor.value.setHex(i % 4 < 2 ? p.light : p.accent));
@@ -400,6 +391,10 @@ export function createScene(canvas: HTMLCanvasElement) {
     post.final.uniforms.tLut.value?.dispose();
     post.final.uniforms.tLut.value = lookup(p);
 
+    environment?.dispose();
+    environment = null;
+    world.environment = null;
+    if (!effects.pbr) return;
     // A few glowing strips in the dark, for the metal to reflect.
     const room = new THREE.Scene();
     room.background = new THREE.Color(p.sky);
@@ -415,7 +410,6 @@ export function createScene(canvas: HTMLCanvasElement) {
     strip(0xffffff, 1.5, 0, 8, 1, 8, 1);
     strip(p.light, 2, 0, 1, -8, 12, 2);
     const pmrem = new THREE.PMREMGenerator(renderer);
-    environment?.dispose();
     environment = pmrem.fromScene(room, 0.04);
     world.environment = environment.texture;
     pmrem.dispose();
@@ -427,7 +421,7 @@ export function createScene(canvas: HTMLCanvasElement) {
     height = canvas.clientHeight;
     if (!width || !height) return;
     spacing = width / 5;
-    strikeY = height - Math.max(86, height * 0.115);
+    strikeY = height - BELOW;
     const farY = height * 0.13;
     principal = (farY - FAR * strikeY) / (1 - FAR);
     focal = height * 1.2;
@@ -452,9 +446,7 @@ export function createScene(canvas: HTMLCanvasElement) {
     const front = depthAt(height + 40, FLOOR) * 0.9;
     floor.scale.set(40, 1, back - front);
     floor.position.set(0, FLOOR, -(back + front) / 2);
-    const repeat = (back - front) / 8;
-    for (const map of Object.values(floorMaps)) map.repeat.set(5, repeat);
-    for (const map of Object.values(metalMaps)) map.repeat.set(1, 1);
+    for (const map of Object.values(floorMaps ?? {})) map.repeat.set(5, (back - front) / 8);
 
     const length = farZ * -1 - strikeDepth;
     for (const { rail, trim, side } of rails) {
@@ -497,8 +489,10 @@ export function createScene(canvas: HTMLCanvasElement) {
     const d = noteDepth * TARGET_SCALE;
     const px = 1 / spacing;
     const shapes = { rim: pill(w, d), inside: pill(w - 5 * px, d - 5 * perPixel) };
+    // The shapes of the last size are let go.
+    for (const t of targets) for (const mesh of [t.rim, t.inside, t.ring]) mesh.geometry.dispose();
+    for (const mesh of [pool[0].edge, pool[0].face, pool[0].mark, pool[0].core]) mesh.geometry.dispose();
     for (const t of targets) {
-      for (const mesh of [t.rim, t.inside, t.lit, t.ring]) mesh.geometry.dispose();
       t.rim.geometry = shapes.rim;
       t.inside.geometry = shapes.inside;
       t.lit.geometry = shapes.inside;
@@ -517,7 +511,7 @@ export function createScene(canvas: HTMLCanvasElement) {
       n.core.geometry = noteShapes.core;
       wrap(n.aura, noteWidth, noteDepth, 14 * px);
     }
-    paint();
+    fog();
     resize();
   }
 
@@ -530,6 +524,23 @@ export function createScene(canvas: HTMLCanvasElement) {
       points.push(new THREE.Vector2(side * (w / 2 - r) + r * Math.cos(a), r * Math.sin(a)));
     }
     return points;
+  }
+
+  /** The textured materials, made when first wanted. */
+  let pbr: { floor: THREE.Material; metal: THREE.Material } | null = null;
+  function materials() {
+    const maps = (floorMaps = floorTextures());
+    const floorPbr = new THREE.MeshStandardMaterial({ ...maps, metalness: 0.55, roughness: 1, envMapIntensity: 0.5, normalScale: new THREE.Vector2(0.45, 0.45) });
+    return {
+      floor: withMirror(floorPbr, 'roughnessFactor', 'vec2(normal.x, normal.z) * 0.025'),
+      metal: new THREE.MeshStandardMaterial({ ...metalTextures(), color: 0xaab0c4, metalness: 0.9, roughness: 1, envMapIntensity: 1.6 }),
+    };
+  }
+
+  function dress() {
+    if (effects.pbr) pbr ??= materials();
+    floor.material = effects.pbr ? pbr!.floor : floorPlain;
+    for (const mesh of frame) mesh.material = effects.pbr ? pbr!.metal : metalPlain;
   }
 
   /** Render targets for the current size and quality. */
@@ -607,9 +618,8 @@ export function createScene(canvas: HTMLCanvasElement) {
     }
 
     let used = 0;
-    for (const note of notes) {
+    for (const note of notesBetween(notes, now - 0.3, now + LOOKAHEAD * 1.08)) {
       const end = note.time + note.duration;
-      if (end < now - 0.3 || note.time > now + LOOKAHEAD * 1.08) continue;
       const outcome = outcomes.get(note);
       if (outcome === 'done' || used === pool.length) continue;
       const n = pool[used++];
@@ -642,26 +652,30 @@ export function createScene(canvas: HTMLCanvasElement) {
         const size = Math.max(0.001, head - top);
         n.tail.position.set(0, 0, head - size / 2);
         n.tailEdge.position.copy(n.tail.position);
-        n.tail.scale.set(noteWidth * 0.34, 0.02, size);
-        n.tailEdge.scale.set(noteWidth * 0.34 + 5 / spacing, 0.01, size);
+        n.tail.scale.set(noteWidth * 0.5 - 7 / spacing, 0.02, size);
+        n.tailEdge.scale.set(noteWidth * 0.5, 0.01, size);
+        const sides = n.tailEdge.material as THREE.MeshBasicMaterial;
+        sides.color.set(tint).lerp(colour.setHex(0xffffff), 0.6);
+        sides.opacity = fade;
         const tailGlow = (n.tailAura.material as THREE.ShaderMaterial).uniforms;
-        wrap(n.tailAura, noteWidth * 0.34, size, 11 / spacing);
+        wrap(n.tailAura, noteWidth * 0.5, size, 11 / spacing);
         tailGlow.uColor.value.set(tint);
         tailGlow.uPower.value = (outcome === 'held' ? 1 : 0.6) * fade;
         n.tailAura.position.copy(n.tail.position);
         const material = n.tail.material as THREE.MeshBasicMaterial;
-        material.color.set(tint);
-        material.opacity = fade * (outcome === 'held' ? 1 : 0.85);
+        // Fills with its colour while it is held.
+        material.color.set(outcome === 'held' ? tint : '#05060c');
+        material.opacity = fade * 0.92;
         // A Hold being kept down shakes along with its String.
         if (outcome === 'held') n.group.position.x += strings[note.string].uniforms.uBend.value * 0.5;
       }
     }
     for (let i = used; i < pool.length; i++) pool[i].group.visible = false;
 
-    const coming = beats.filter((b) => b >= now && b < now + LOOKAHEAD);
+    const next = firstAt(beats, now, Number);
     beatLines.forEach((line, i) => {
-      line.visible = i < coming.length;
-      if (line.visible) line.position.set(0, -0.1, z(coming[i]));
+      line.visible = beats[next + i] < now + LOOKAHEAD;
+      if (line.visible) line.position.set(0, -0.1, z(beats[next + i]));
     });
   }
 
@@ -683,7 +697,6 @@ export function createScene(canvas: HTMLCanvasElement) {
   }
 
   function render() {
-    renderer.info.reset();
     if (effects.reflections) {
       // Upside down about the floor, which is where a mirror would show it.
       standing.scale.y = -1;
@@ -737,22 +750,32 @@ export function createScene(canvas: HTMLCanvasElement) {
     renderer.autoClear = true;
   }
 
-  new ResizeObserver(layout).observe(canvas);
+  /** A long press or a hidden tab can take the context; a lost one is not waited for. */
+  const onLost = (event: Event) => {
+    event.preventDefault();
+    lost();
+  };
+  canvas.addEventListener('webglcontextlost', onLost);
+  surface.append(canvas);
+  dress();
   layout();
+  paint();
+  const observer = new ResizeObserver(layout);
+  observer.observe(canvas);
+  let last = performance.now();
 
   return {
     reducedMotion: () => reduced.matches,
-    draw(frame_: Frame) {
+    draw(now: number, notes: Note[], beats: number[], view: View) {
       if (!width || !height) return;
+      const clock = performance.now();
+      const frame_ = { ...view, now, notes, beats, clock, dt: Math.min(0.1, (clock - last) / 1000) };
+      last = clock;
       place(frame_);
       lights(frame_);
       render();
     },
-    /** The String a press here belongs to, or -1 if it is too far up. */
-    stringAt(x: number, y: number) {
-      if (y < strikeY - Math.max(150, height * 0.22)) return -1;
-      return Math.max(0, Math.min(4, Math.floor(x / spacing)));
-    },
+    stringAt: (x: number, y: number) => stringUnder(surface, x, y),
     strike(i: number) {
       struck[i] = performance.now();
     },
@@ -763,30 +786,30 @@ export function createScene(canvas: HTMLCanvasElement) {
       struck[i] = -1e9;
     },
     setEffects(next: Effects) {
-      effects = next;
-      floor.material = next.pbr ? floorPbr : floorPlain;
-      for (const mesh of frame) mesh.material = next.pbr ? metal : metalPlain;
+      const rebuild = next.pbr !== effects.pbr;
+      effects = { ...next };
+      if (!rebuild) return;
+      dress();
+      layout();
+      paint();
     },
     setPalette(name: PaletteName) {
+      if (name === palette) return;
       palette = name;
       paint();
     },
     setQuality(name: QualityName) {
+      if (name === quality) return;
       quality = name;
       resize();
     },
-    stats() {
-      const dims = (t: THREE.WebGLRenderTarget) => `${t.width}x${t.height}`;
-      return {
-        calls: renderer.info.render.calls,
-        triangles: renderer.info.render.triangles,
-        screen: `${canvas.width}x${canvas.height}`,
-        main: `${dims(main)}${main.samples ? ` msaa${main.samples}` : ''}`,
-        mirror: dims(mirror),
-        blur: dims(soft),
-        bloom: bloomLevels.map(dims).join(' '),
-        hdr,
-      };
+    /** Frees everything on the graphics card, with the context. */
+    destroy() {
+      observer.disconnect();
+      canvas.removeEventListener('webglcontextlost', onLost);
+      renderer.dispose();
+      renderer.forceContextLoss();
+      canvas.remove();
     },
-  };
+  } satisfies Highway & Record<string, unknown>;
 }

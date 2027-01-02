@@ -5,7 +5,7 @@ import { STRING_COLOURS } from './strings';
 const LOOKAHEAD = 1.8;
 const CREAM = '#fbeccb';
 /** Room below the Strike line, for thumbs. */
-const BELOW = 48;
+export const BELOW = 48;
 /** Presses this far above the Strike line, and anywhere below it, count. */
 const REACH = 110;
 const NOTE_HEIGHT = 22;
@@ -23,14 +23,59 @@ export interface View {
   pressed: boolean[];
   /** Strings with a Hold being kept down. */
   held: boolean[];
+  multiplier: number;
 }
 
-export type Highway = ReturnType<typeof createHighway>;
+/** One design's drawing of the five Strings. Playing, judging and timing do not know which it is. */
+export interface Highway {
+  reducedMotion(): boolean;
+  /** The String a press at this place in the window belongs to, or -1 if it is too far up. */
+  stringAt(clientX: number, clientY: number): number;
+  /** A Hit on this String. */
+  strike(string: number): void;
+  /** Any press on this String, so that even the shortest one shows. */
+  tap(string: number): void;
+  /** Ends the effect of a Hit at once. */
+  still(string: number): void;
+  draw(now: number, notes: Note[], beats: number[], view: View): void;
+}
+
+/** Index of the first item at or after `time`, in a list sorted by time. */
+export function firstAt<T>(list: readonly T[], time: number, of: (item: T) => number): number {
+  let low = 0;
+  let high = list.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (of(list[middle]) < time) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+const longest = new WeakMap<readonly Note[], number>();
+
+/** The Notes that sound at some time between `from` and `to`, without looking at the rest of a long Chart. */
+export function notesBetween(notes: readonly Note[], from: number, to: number): Note[] {
+  let reach = longest.get(notes);
+  if (reach === undefined) longest.set(notes, (reach = notes.reduce((most, note) => Math.max(most, note.duration), 0)));
+  const found: Note[] = [];
+  for (let i = firstAt(notes, from - reach, (note) => note.time); i < notes.length && notes[i].time <= to; i++)
+    if (notes[i].time + notes[i].duration >= from) found.push(notes[i]);
+  return found;
+}
+
+/** The same in both designs, so that switching moves nothing under the thumbs. */
+export function stringUnder(surface: Element, clientX: number, clientY: number): number {
+  const box = surface.getBoundingClientRect();
+  if (clientY - box.top < box.height - BELOW - REACH) return -1;
+  return Math.max(0, Math.min(4, Math.floor((clientX - box.left) / (box.width / 5))));
+}
 
 const left = (age: number, length: number) => Math.max(0, 1 - age / length);
 
-/** Draws the five Strings with Notes falling to the Strike line, and what a Hit does to them. */
-export function createHighway(canvas: HTMLCanvasElement) {
+/** Classic: flat Strings with Notes falling to the Strike line, and what a Hit does to them. */
+export function createClassic(surface: HTMLElement): Highway & { destroy(): void } {
+  const canvas = surface.appendChild(document.createElement('canvas'));
   const context = canvas.getContext('2d')!;
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
   /** When each String was last hit and last pressed, on the page's clock. */
@@ -58,7 +103,8 @@ export function createHighway(canvas: HTMLCanvasElement) {
     beam.addColorStop(0, 'rgba(255, 250, 235, 0)');
     beam.addColorStop(1, 'rgba(255, 250, 235, 0.55)');
   };
-  new ResizeObserver(resize).observe(canvas);
+  const observer = new ResizeObserver(resize);
+  observer.observe(canvas);
   resize();
 
   const x = (string: number) => (string + 0.5) * column;
@@ -180,9 +226,8 @@ export function createHighway(canvas: HTMLCanvasElement) {
 
   function fallingNotes(now: number, notes: Note[], view: View) {
     const y = (time: number) => strike - ((time - now) / LOOKAHEAD) * strike;
-    for (const note of notes) {
+    for (const note of notesBetween(notes, now - FADE, now + LOOKAHEAD)) {
       const end = note.time + note.duration;
-      if (end < now - FADE || note.time > now + LOOKAHEAD) continue;
       const outcome = view.outcomes.get(note);
       if (outcome === 'done') continue;
       const centre = x(note.string);
@@ -225,21 +270,13 @@ export function createHighway(canvas: HTMLCanvasElement) {
 
   return {
     reducedMotion: () => reduced.matches,
-    /** The String a press at this place in the window belongs to, or -1 if it is too far up. */
-    stringAt(clientX: number, clientY: number): number {
-      const box = canvas.getBoundingClientRect();
-      if (clientY - box.top < strike - REACH) return -1;
-      return Math.max(0, Math.min(4, Math.floor((clientX - box.left) / column)));
-    },
-    /** A Hit on this String. */
+    stringAt: (clientX, clientY) => stringUnder(surface, clientX, clientY),
     strike(string: number) {
       struck[string] = performance.now();
     },
-    /** Any press on this String, so that even the shortest one shows. */
     tap(string: number) {
       tapped[string] = performance.now();
     },
-    /** Ends the effect of a Hit at once. */
     still(string: number) {
       struck[string] = -1e9;
     },
@@ -247,14 +284,18 @@ export function createHighway(canvas: HTMLCanvasElement) {
       const clock = performance.now();
       context.clearRect(0, 0, width, height);
       context.fillStyle = 'rgba(251, 236, 203, 0.12)';
-      for (const beat of beats)
-        if (beat >= now && beat < now + LOOKAHEAD) context.fillRect(0, strike - ((beat - now) / LOOKAHEAD) * strike, width, 1);
+      for (let i = firstAt(beats, now, Number); i < beats.length && beats[i] < now + LOOKAHEAD; i++)
+        context.fillRect(0, strike - ((beats[i] - now) / LOOKAHEAD) * strike, width, 1);
       strings(clock, view);
       context.fillStyle = CREAM;
       context.fillRect(0, strike - 1.5, width, 3);
       targets(clock, view);
       fallingNotes(now, notes, view);
       effects(clock);
+    },
+    destroy() {
+      observer.disconnect();
+      canvas.remove();
     },
   };
 }

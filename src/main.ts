@@ -2,7 +2,7 @@ import './style.css';
 import { CHART, makeChart, scaleTempo, sectionsOf, shiftBeats, type Analysis, type Difficulty, type Follow, type Note } from './analysis';
 import { DEMO_RATE, demoTrack } from './demo';
 import { createCalibration, lateness } from './calibration';
-import { createHighway } from './highway';
+import { createDesign } from './design';
 import { createPlay } from './play';
 import { Player, type ClickKind } from './player';
 import { loadChartSettings, saveChartSettings } from './settings';
@@ -27,9 +27,9 @@ const player = new Player(() => {
   playButton.textContent = 'Play';
   play.drop();
 });
-const canvas = $<HTMLCanvasElement>('highway');
-const highway = createHighway(canvas);
-const play = createPlay(canvas, $('score'), highway, player, () => notes, showSuggestion);
+const surface = $('highway');
+const design = createDesign(surface);
+const play = createPlay(surface, $('score'), design, player, () => notes, showSuggestion);
 
 let original: Analysis | null = null;
 let analysis: Analysis | null = null;
@@ -61,6 +61,7 @@ const chartOptions = () => ({ follow: follow(), amount: Number(amountSlider.valu
 function refresh() {
   if (!analysis) return;
   notes = makeChart(analysis, difficulty(), chartOptions());
+  design.track(analysis);
   withoutMelody = follow() === 'melody' ? sectionsOf(analysis).filter((s) => !s.melody) : [];
   play.restart(player.heardPosition());
   // One click for a chord.
@@ -342,14 +343,16 @@ function frame(stamp: number) {
     }
     playButton.textContent = player.playing ? 'Pause' : 'Play';
   }
-  document.body.classList.toggle('playing', player.playing && mode() === 'play');
+  const along = player.playing && mode() === 'play';
+  document.body.classList.toggle('playing', along);
+  if (along) design.closeMenu();
   const view = play.update(player.heardPosition());
   const shown = player.drawnPosition(stamp + frameTime);
   const place = seeking ? Number(seekBar.value) : Math.max(0, Math.min(shown, player.duration));
   if (!seeking) seekBar.value = String(place);
   $('time').textContent = `${clock(place)} / ${clock(player.duration)}`;
   $('fallback').hidden = !withoutMelody.some((s) => place >= s.from && place < s.to);
-  highway.draw(seeking ? place : shown, notes, analysis?.beats ?? [], view);
+  design.draw(seeking ? place : shown, notes, analysis?.beats ?? [], view);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

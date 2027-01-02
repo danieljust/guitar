@@ -18,7 +18,7 @@ function vibrate() {
   }
 }
 
-export function createPlay(canvas: HTMLCanvasElement, score: HTMLElement, highway: Highway, player: Player, chart: () => Note[], measured: () => void) {
+export function createPlay(surface: HTMLElement, score: HTMLElement, highway: Highway, player: Player, chart: () => Note[], measured: () => void) {
   let judging = startJudging();
   let on = false;
   /** Recent presses, for the timing suggestion. */
@@ -76,22 +76,22 @@ export function createPlay(canvas: HTMLCanvasElement, score: HTMLElement, highwa
     judging = interrupt(judging);
   }
 
-  canvas.addEventListener('pointerdown', (event) => {
+  surface.addEventListener('pointerdown', (event) => {
     if (event.button) return;
     const string = highway.stringAt(event.clientX, event.clientY);
     if (string < 0) return;
     event.preventDefault();
     try {
-      canvas.setPointerCapture(event.pointerId);
+      surface.setPointerCapture(event.pointerId);
     } catch {
       // The pointer is already gone.
     }
     start(event.pointerId, string, event.timeStamp);
   });
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const)
-    canvas.addEventListener(type, (event) => end(event.pointerId, event.timeStamp));
+    surface.addEventListener(type, (event) => end(event.pointerId, event.timeStamp));
   // A long press must not open a menu.
-  canvas.addEventListener('contextmenu', (event) => event.preventDefault());
+  surface.addEventListener('contextmenu', (event) => event.preventDefault());
   window.addEventListener('keydown', (event) => {
     const string = KEYS.indexOf(event.code);
     if (string < 0 || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -136,7 +136,7 @@ export function createPlay(canvas: HTMLCanvasElement, score: HTMLElement, highwa
         pressed[string] = true;
         if (note && judging.outcomes.get(note) === 'held') held[string] = true;
       }
-      return { outcomes: judging.outcomes, pressed, held };
+      return { outcomes: judging.outcomes, pressed, held, multiplier: Math.min(4, 1 + Math.floor(judging.combo / 10)) };
     },
     /** The Track has ended: everything left over is settled. */
     finish(duration: number) {

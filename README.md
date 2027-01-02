@@ -8,6 +8,10 @@ Your audio is analysed in the browser. It is never uploaded or stored.
 
 Press Play, then tap each String as a Note reaches the Strike line, or use the keys `D F G J K`. Keep a long Note down until it ends. **Watch** just shows the Chart, with Note clicks.
 
+## Designs
+
+The menu button at the top has **Options > Design**. **Modern** (the default) draws the Strings as neon tubes on a tilted floor with Three.js; **Classic** is the flat design. Modern has switches for its effects, a quality setting (**Auto** only steps down when frames are slow) and colours that follow the Track or are picked by hand. Without WebGL 2 the game plays in Classic and says so.
+
 ## Timing
 
 While you play along, everything except **Pause** is hidden so that nothing can be hit by accident. The position slider is under **Tuning**.
@@ -34,7 +38,9 @@ The build uses relative paths, so `dist/` works from any folder on a web server 
 - `src/analysis/`: pure functions, no DOM. `analyse(samples, sampleRate)`, `makeChart(analysis, difficulty)`, `scaleTempo`, `shiftBeats`. All tunable values are in `config.ts`.
 - `src/worker.ts`: runs the analysis off the page's thread.
 - `src/player.ts`: playback and clicks on the audio clock.
-- `src/highway.ts`: the canvas with the five Strings and the Hit effects.
+- `src/highway.ts`: what a design has to do, and the Classic one.
+- `src/modern/`: the Modern design (Three.js).
+- `src/design.ts`: the menu and switching between designs; `src/heat.ts` picks a Track's colours.
 - `src/clock.ts`: which audio time is coming out of the speaker, smoothed.
 - `src/timing.ts`: pure functions for the timing offset, measuring presses and calibration.
 - `src/calibration.ts`: the tap-along screen.
