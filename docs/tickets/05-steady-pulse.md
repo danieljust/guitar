@@ -10,6 +10,19 @@ Measured on synthetic songs, Normal averages about 2.1 and Hard about 2.6 Notes 
 
 **The pulse never stops; the Lead is played on top of it.** A player who keeps tapping steadily should nearly always be right.
 
+## Difficulties move up one step
+
+Decided by the owner on 2027-01-02. Everywhere below, read the old names as the new ones:
+
+| Written below | Now called | Notes per second on a busy Track |
+|---|---|---|
+| Easy | removed | |
+| Normal | **Easy** | 2.5 to 3.5 |
+| Hard | **Normal** (default) | 4 to 5.5 |
+| new | **Hard** | 5.5 to 7.5 while the music drives |
+
+The new Hard plays the real rhythm: the Pulse of Normal, plus every clear attack of the drums and the Lead that the thumbs can manage (minimum gap about 0.11 s across Strings, 0.2 s on one String), plus double Notes on strong accents, up to about 15%. Sixteenths appear where the music plays them, in whole patterns, never as filler. Where the music holds fewer sounds than the target, it stays below the target.
+
 ## Scope
 
 1. **Pulse.** In each section choose a steady pulse by its speed in seconds, not by Beat names, so that a Track tracked at half or double tempo gives nearly the same Chart:
@@ -46,3 +59,4 @@ Measured old (d8f60ce) against new, on the existing arrangements, the validator'
 - [ ] Follow: on arrangements with a clear melody, Melody has a Note on at least 95% of melody Onsets on Hard and 90% on Normal; Rhythm meets the steadiness figures. The two Charts differ audibly (at least 15% of Notes) on those arrangements, and are the same where there is no melody.
 - [ ] All invariants hold for both settings of Follow and all five amounts.
 - [ ] Driving sections: Normal at least 3 and Hard at least 4.5 Notes per second wherever the music has that many sounds, and at least 30% more Notes than calm sections of the same Track. No empty stretch over 1 Beat on Normal and Hard while the music drives.
+- [ ] New Hard has at least 25% more Notes than Normal in driving sections that hold enough sounds, keeps the same Pulse without breaks, and every run can be played by two alternating thumbs.
