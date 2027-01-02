@@ -50,27 +50,25 @@ export const ANALYSIS = {
 export interface Level {
   /** Notes per second aimed at in a calm and in a driving section, where that many sounds exist. */
   target: [number, number];
-  /** Seconds between Pulse positions aimed at; the Pulse is the nearest division or multiple of the Beat. */
-  pulse: number;
-  /** What is added to the Pulse: places half way between, any place of the bar, or also every clear attack. */
+  /** What is played besides the Beat: the strongest off-beats, every half Beat and the Lead's figures, or every figure. */
   adds: 'half' | 'any' | 'attacks';
   gapAny: number;
   gapSame: number;
-  /** Most of a section's Notes that get a second one, on strong accents that repeat. */
+  /** Share of a section's Notes that get a second one, on accents that repeat. */
   doubles: number;
   holdShare: number;
   holdMinBeats: number;
 }
 
 export const LEVELS: Record<Difficulty, Level> = {
-  easy: { target: [2.5, 3.5], pulse: 0.37, adds: 'half', gapAny: 0.17, gapSame: 0.3, doubles: 0, holdShare: 0.15, holdMinBeats: 0.5 },
+  easy: { target: [2.4, 3.1], adds: 'half', gapAny: 0.17, gapSame: 0.3, doubles: 0, holdShare: 0.15, holdMinBeats: 0.5 },
   // The gap lets single sixteenths through up to 135 BPM.
-  normal: { target: [4.2, 4.8], pulse: 0.23, adds: 'any', gapAny: 0.11, gapSame: 0.22, doubles: 0.1, holdShare: 0.15, holdMinBeats: 0.5 },
-  hard: { target: [4.5, 7.5], pulse: 0.23, adds: 'attacks', gapAny: 0.11, gapSame: 0.2, doubles: 0.15, holdShare: 0.15, holdMinBeats: 0.5 },
+  normal: { target: [4.2, 4.8], adds: 'any', gapAny: 0.11, gapSame: 0.22, doubles: 0, holdShare: 0.15, holdMinBeats: 0.5 },
+  hard: { target: [4.5, 7.5], adds: 'attacks', gapAny: 0.11, gapSame: 0.2, doubles: 0.18, holdShare: 0.15, holdMinBeats: 0.5 },
 };
 
-/** The five steps of "Amount of Notes", from -2 to 2: factors on the targets and on the Pulse spacing. */
-export const AMOUNTS = { target: [0.6, 0.8, 1, 1.15, 1.3], pulse: [1.6, 1.25, 1, 0.9, 0.7] };
+/** The five steps of "Amount of Notes", from -2 to 2: factors on the Notes taken and on the double ones. */
+export const AMOUNTS = { target: [0.65, 0.82, 1, 1.18, 1.35], doubles: [0.4, 0.7, 1, 1.3, 1.6] };
 
 /** How hard a section drives, from 0 to 1: the mean of three ramps, each from nothing to full. */
 export const DRIVE = {
@@ -132,6 +130,8 @@ export const CHART = {
   shortestHalf: 0.22,
   /** How far a weak attack must stand out for Hard to take it as part of a pattern. */
   faintContrast: 2.5,
+  /** A Beat shorter than this is carried through only every second time. */
+  carrySeconds: 0.4,
   /** Level against the Track's loud end at which something is still playing, and the most even spectrum that is not noise. */
   audible: 0.015,
   noiseFlatness: 0.8,
