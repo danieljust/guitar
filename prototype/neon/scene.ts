@@ -85,10 +85,60 @@ const STRING_FRAGMENT = `uniform vec3 uColor; uniform float uPower;
 varying float vAlong; varying vec3 vNormalView;
 void main() {
   float core = pow(abs(normalize(vNormalView).y * 0.6 + normalize(vNormalView).z * 0.8), 3.0);
-  vec3 c = uColor * uPower + vec3(core) * max(0.0, uPower - 0.55) * 0.7;
+  vec3 c = uColor * uPower + vec3(core) * max(0.0, uPower - 0.9) * 0.4;
   float fade = 1.0 - 0.75 * smoothstep(1.0, 1.7, vAlong);
   gl_FragColor = vec4(c * fade, 1.0);
 }`;
+
+/** Light around a tube, bending with it. */
+const SPILL_VERTEX = `uniform float uBend; uniform float uLength; uniform float uStrike;
+varying float vAcross; varying float vAlong;
+void main() {
+  vec3 p = position;
+  float s = (uStrike - p.z) / uLength;
+  vAcross = p.x * 2.0;
+  vAlong = s;
+  p.x = p.x * 0.6 + uBend * sin(3.14159265 * 4.0 * s) * step(0.0, s) * step(s, 1.0);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+}`;
+const SPILL_FRAGMENT = `uniform vec3 uColor; uniform float uPower;
+varying float vAcross; varying float vAlong;
+void main() {
+  float soft = exp(-9.0 * vAcross * vAcross) * (1.0 - smoothstep(0.7, 1.0, abs(vAcross)));
+  float fade = 1.0 - 0.75 * smoothstep(1.0, 1.7, vAlong);
+  gl_FragColor = vec4(uColor * soft * fade * uPower * 0.3, 1.0);
+}`;
+
+/** A soft glow around a rounded bar of half size uCore, on a quad of size uSize. */
+function halo() {
+  return new THREE.ShaderMaterial({
+    uniforms: { uColor: { value: new THREE.Color() }, uPower: { value: 1 }, uSize: { value: new THREE.Vector2(1, 1) }, uCore: { value: new THREE.Vector2(0.4, 0.2) }, uFall: { value: 0.07 } },
+    vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `uniform vec3 uColor; uniform float uPower; uniform vec2 uSize; uniform vec2 uCore; uniform float uFall; varying vec2 vUv;
+void main() {
+  vec2 p = (vUv - 0.5) * uSize;
+  float r = min(uCore.x, uCore.y);
+  float d = length(max(abs(p) - uCore + r, 0.0)) - r;
+  vec2 edge = smoothstep(vec2(0.5), vec2(0.36), abs(vUv - 0.5));
+  gl_FragColor = vec4(uColor, exp(-max(d, 0.0) / uFall) * uPower * edge.x * edge.y);
+  #include <colorspace_fragment>
+}`,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthTest: false,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+}
+
+/** Lays a halo of this glow width around a bar of this width and depth. */
+function wrap(mesh: THREE.Mesh, w: number, d: number, reach: number) {
+  const material = mesh.material as THREE.ShaderMaterial;
+  mesh.scale.set(w + 2 * reach, 1, d + 2 * reach);
+  material.uniforms.uSize.value.set(w + 2 * reach, d + 2 * reach);
+  material.uniforms.uCore.value.set(w / 2, d / 2);
+  material.uniforms.uFall.value = reach * 0.3;
+}
 
 const BEAM_FRAGMENT = `uniform vec3 uColor; uniform float uPower; uniform float uTime; uniform float uSeed;
 varying vec2 vUv;
@@ -217,9 +267,17 @@ export function createScene(canvas: HTMLCanvasElement) {
     const mesh = new THREE.Mesh(stringGeometry.clone(), material);
     mesh.position.x = i - 2;
     mesh.frustumCulled = false;
+    const spill = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 1, 1, 160).rotateX(-Math.PI / 2),
+      new THREE.ShaderMaterial({ vertexShader: SPILL_VERTEX, fragmentShader: SPILL_FRAGMENT, uniforms: material.uniforms, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }),
+    );
+    spill.position.y = -0.04;
+    spill.frustumCulled = false;
+    mesh.add(spill);
     standing.add(mesh);
     return { mesh, uniforms: material.uniforms };
   });
+  const quad = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 
   const strikeBar = new THREE.Mesh(unit, flat(0xffffff));
   standing.add(strikeBar);
@@ -257,14 +315,15 @@ export function createScene(canvas: HTMLCanvasElement) {
     const inside = new THREE.Mesh(undefined, targetFill);
     const lit = new THREE.Mesh(undefined, glow(0xffffff, 0));
     const ring = new THREE.Mesh(undefined, glow(0xffffff, 0));
+    const aura = new THREE.Mesh(quad, halo());
     rim.renderOrder = 1;
     inside.renderOrder = 2;
     lit.renderOrder = 3;
     ring.renderOrder = 9;
-    group.add(rim, inside, lit, ring);
+    group.add(aura, rim, inside, lit, ring);
     group.position.x = i - 2;
     over.add(group);
-    return { group, rim, inside, lit, ring };
+    return { group, rim, inside, lit, ring, aura };
   });
   const sparkGeometry = new THREE.CircleGeometry(0.5, 10).rotateX(-Math.PI / 2);
   const sparks = [0, 1, 2, 3, 4].map(() =>
@@ -286,15 +345,20 @@ export function createScene(canvas: HTMLCanvasElement) {
     const mark = new THREE.Mesh(undefined, flat(0x11131f, { transparent: true, depthTest: false }));
     const tailEdge = new THREE.Mesh(unit, edge.material);
     const tail = new THREE.Mesh(unit, flat(0xffffff, { transparent: true, depthTest: false }));
+    const aura = new THREE.Mesh(quad, halo());
+    const tailAura = new THREE.Mesh(quad, halo());
+    const core = new THREE.Mesh(undefined, flat(0xffffff, { transparent: true, depthTest: false }));
+    aura.renderOrder = tailAura.renderOrder = 3;
+    core.renderOrder = 7.5;
     tailEdge.renderOrder = 4;
     tail.renderOrder = 5;
     edge.renderOrder = 6;
     face.renderOrder = 7;
     mark.renderOrder = 8;
-    group.add(tailEdge, tail, edge, face, mark);
+    group.add(aura, tailAura, tailEdge, tail, edge, face, core, mark);
     group.visible = false;
     notesGroup.add(group);
-    return { group, edge, face, mark, tail, tailEdge };
+    return { group, edge, face, mark, tail, tailEdge, aura, tailAura, core };
   });
 
   const struck = [-1e9, -1e9, -1e9, -1e9, -1e9];
@@ -442,13 +506,16 @@ export function createScene(canvas: HTMLCanvasElement) {
       const ring = new THREE.Shape(pillPoints(w, d));
       ring.holes.push(new THREE.Path(pillPoints(w - 8 * px, d - 8 * perPixel)));
       t.ring.geometry = new THREE.ShapeGeometry(ring).rotateX(-Math.PI / 2);
+      wrap(t.aura, w, d, 13 * px);
       t.group.position.z = strikeZ;
     }
-    const noteShapes = { edge: pill(noteWidth + 6 * px, noteDepth + 6 * perPixel), face: pill(noteWidth, noteDepth), mark: pill(noteWidth * 0.45, noteDepth * 0.26) };
+    const noteShapes = { core: pill(noteWidth * 0.72, noteDepth * 0.4), edge: pill(noteWidth + 4 * px, noteDepth + 4 * perPixel), face: pill(noteWidth, noteDepth), mark: pill(noteWidth * 0.45, noteDepth * 0.26) };
     for (const n of pool) {
       n.edge.geometry = noteShapes.edge;
       n.face.geometry = noteShapes.face;
       n.mark.geometry = noteShapes.mark;
+      n.core.geometry = noteShapes.core;
+      wrap(n.aura, noteWidth, noteDepth, 14 * px);
     }
     paint();
     resize();
@@ -504,7 +571,7 @@ export function createScene(canvas: HTMLCanvasElement) {
       }
       // Cylinder geometry is scaled along z only, so x is still in world units.
       u.uBend.value = bend;
-      u.uPower.value = 0.75 + (still ? 1.1 : 2.6) * flare * flare + (held[i] ? 1.6 : 0);
+      u.uPower.value = 1.35 + (still ? 1.1 : 2.6) * flare * flare + (held[i] ? 1.6 : 0);
 
       const t = targets[i];
       const flash = Math.max(0, 1 - age / 0.22);
@@ -517,6 +584,9 @@ export function createScene(canvas: HTMLCanvasElement) {
       const ring = t.ring.material as THREE.MeshBasicMaterial;
       const r = still ? 0 : Math.max(0, 1 - age / 0.36);
       t.ring.visible = r > 0;
+      const aura = (t.aura.material as THREE.ShaderMaterial).uniforms;
+      aura.uColor.value.set(STRING_COLOURS[i]);
+      aura.uPower.value = 0.55 + 0.45 * Math.max(flash, press);
       ring.opacity = r;
       ring.color.set(STRING_COLOURS[i]).lerp(colour.setHex(0xffffff), 0.3);
       t.ring.scale.setScalar(1 + 0.7 * (1 - r * r));
@@ -545,10 +615,20 @@ export function createScene(canvas: HTMLCanvasElement) {
       const n = pool[used++];
       n.group.visible = true;
       n.group.position.x = note.string - 2;
+      const tint = STRING_COLOURS[note.string];
       const hit = outcome === 'held' || outcome === 'dropped';
       const head = hit ? strikeZ : z(note.time);
       const fade = (outcome === 'missed' || outcome === 'dropped' ? 0.35 : 1) * Math.max(0, 1 - Math.max(0, now - end) / 0.3) * Math.min(1, (LOOKAHEAD * 1.08 - (note.time - now)) / 0.15);
-      const tint = STRING_COLOURS[note.string];
+      (n.face.material as THREE.MeshBasicMaterial).opacity = fade;
+      const auraOf = (n.aura.material as THREE.ShaderMaterial).uniforms;
+      auraOf.uColor.value.set(tint);
+      auraOf.uPower.value = 0.8 * fade;
+      n.aura.position.z = head;
+      n.aura.visible = !hit;
+      n.core.position.z = head;
+      n.core.visible = !hit;
+      (n.core.material as THREE.MeshBasicMaterial).color.set(tint).lerp(colour.setHex(0xffffff), 0.65);
+      (n.core.material as THREE.MeshBasicMaterial).opacity = fade;
       for (const mesh of [n.edge, n.face, n.mark]) {
         mesh.position.z = head;
         mesh.visible = !hit;
@@ -556,7 +636,7 @@ export function createScene(canvas: HTMLCanvasElement) {
       }
       n.mark.visible &&= note.duration > 0;
       (n.face.material as THREE.MeshBasicMaterial).color.set(tint);
-      n.tail.visible = n.tailEdge.visible = note.duration > 0;
+      n.tail.visible = n.tailEdge.visible = n.tailAura.visible = note.duration > 0;
       if (note.duration) {
         const top = Math.max(z(end), farZ - 1);
         const size = Math.max(0.001, head - top);
@@ -564,6 +644,11 @@ export function createScene(canvas: HTMLCanvasElement) {
         n.tailEdge.position.copy(n.tail.position);
         n.tail.scale.set(noteWidth * 0.34, 0.02, size);
         n.tailEdge.scale.set(noteWidth * 0.34 + 5 / spacing, 0.01, size);
+        const tailGlow = (n.tailAura.material as THREE.ShaderMaterial).uniforms;
+        wrap(n.tailAura, noteWidth * 0.34, size, 11 / spacing);
+        tailGlow.uColor.value.set(tint);
+        tailGlow.uPower.value = (outcome === 'held' ? 1 : 0.6) * fade;
+        n.tailAura.position.copy(n.tail.position);
         const material = n.tail.material as THREE.MeshBasicMaterial;
         material.color.set(tint);
         material.opacity = fade * (outcome === 'held' ? 1 : 0.85);
@@ -609,6 +694,8 @@ export function createScene(canvas: HTMLCanvasElement) {
       floor.visible = false;
       strikeBar.visible = false;
       // Reflected Notes are kept faint, so that none is taken for a Note.
+      const bright = pool.flatMap((n) => [n.aura, n.tailAura, n.core]).filter((m) => m.visible);
+      for (const m of bright) m.visible = false;
       for (const n of pool) (n.face.material as THREE.MeshBasicMaterial).color.multiplyScalar(0.22);
       const background = world.background;
       world.background = null;
@@ -616,6 +703,7 @@ export function createScene(canvas: HTMLCanvasElement) {
       renderer.setRenderTarget(mirror);
       renderer.render(world, camera);
       world.background = background;
+      for (const m of bright) m.visible = true;
       floor.visible = strikeBar.visible = true;
       for (const n of pool) (n.face.material as THREE.MeshBasicMaterial).color.multiplyScalar(1 / 0.22);
       standing.scale.y = 1;
