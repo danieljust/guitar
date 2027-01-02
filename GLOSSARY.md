@@ -39,7 +39,7 @@ The factor applied to points, which grows with the Combo.
 _Avoid_: Bonus
 
 **Difficulty**:
-Easy, Normal or Hard, chosen by the player. It decides how far the Lead is simplified.
+Easy, Normal or Hard, chosen by the player. It decides how fast the Pulse is and how much of the Lead is added.
 _Avoid_: Level
 
 ### Music
@@ -61,8 +61,12 @@ A group of Onsets that a listener hears as one thing, such as the melody, the ba
 _Avoid_: Layer, band, voice, instrument
 
 **Lead**:
-The Part that the Chart follows at a given moment.
+The Part that the Chart plays on top of the Pulse at a given moment.
 _Avoid_: Main part, melody (the Lead may be drums)
+
+**Pulse**:
+The steady row of moments the player taps through a section, at a speed that suits the Difficulty. It may be the Beat itself, or a division or multiple of it.
+_Avoid_: Beat (the Beat belongs to the Track, the Pulse to the Chart)
 
 **Chart**:
 The complete set of Notes generated for one Track at one Difficulty.

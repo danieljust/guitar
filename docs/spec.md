@@ -13,8 +13,8 @@ Agreed with the owner on 2027-01-01. Terms are defined in [GLOSSARY.md](../GLOSS
 ## Charts
 
 - Onsets decide whether there is a Note; the Beat grid decides exactly when.
-- A Chart follows one Lead at a time and plays all of it. What the player has learned to expect must arrive.
-- Easy, Normal and Hard for every Track. They simplify by rule (whole metrical layers for a whole section), never by leaving out single Notes. Starting ceilings: 2, 3.5 and 5.5 Notes per second.
+- The pulse never stops while the music plays, and the Lead is played on top of it. What the player has learned to expect must arrive.
+- Easy, Normal and Hard for every Track. They simplify by rule (whole metrical layers for a whole section), never by leaving out single Notes. On busy Tracks: about 1.2 to 2, 2.5 to 3.5 and 4 to 5.5 Notes per second.
 - The same file and Difficulty always give the same Chart.
 - When unsure whether a sound is sustained, use a Tap.
 - On Normal and Hard, Taps may arrive on other Strings during a Hold. Never more than two Notes need pressing at once.
